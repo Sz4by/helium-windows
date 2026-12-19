@@ -48,8 +48,24 @@ UTF16_RULES = [
     for a, b in PLAIN_RULES
 ]
 
+WEBSTORE_RULES = [
+    # Helium/ungoogled domain substitution neuters Google hosts to a
+    # fake .qjz9zk TLD, so the theme/extension "open in web store"
+    # link lands on ERR_BLOCKED_BY_CLIENT. Point the web store hosts
+    # back at the real store, same length (a dummy userinfo / extra
+    # path slashes pad the shorter host; the store redirects clean).
+    (b'https://chromewebstore.9oo91e.qjz9zk/', b'https://aa@chromewebstore.google.com/'),
+    (b'chrome.9oo91e.qjz9zk/webstore', b'chrome.google.com////webstore'),
+]
+
 def apply_plain(data):
     counts = {}
+    for a, b in WEBSTORE_RULES:
+        assert len(a) == len(b)
+        n = data.count(a)
+        if n:
+            data = data.replace(a, b)
+            counts[a.decode()] = n
     for a, b in PLAIN_RULES + UTF16_RULES:
         n = data.count(a)
         if n:

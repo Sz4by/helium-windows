@@ -1,0 +1,562 @@
+//go:build windows
+
+package main
+
+// Modern one-window VANTA installer GUI, raw Win32 + GDI painting.
+// Black window, big white V logo, white progress bar, Hungarian status
+// texts, no wizard. Chrome-installer style, but VANTA.
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"unsafe"
+)
+
+const (
+	winW, winH = 760, 520
+
+	wmDestroy    = 0x0002
+	wmPaint      = 0x000F
+	wmClose      = 0x0010
+	wmMouseMove  = 0x0200
+	wmLButtonDn  = 0x0201
+	wmLButtonUp  = 0x0202
+	wmAppProg    = 0x8001
+	wmAppDone    = 0x8002
+	wmAppError   = 0x8003
+	wmAppRunning = 0x8004
+
+	wsPopup      = 0x80000000
+	wsVisible    = 0x10000000
+	wsClipChild  = 0x02000000
+	csDblClks    = 0x0008
+	idcArrow     = 32512
+	idcHand      = 32649
+	htCaption    = 2
+	wmNCLButtonD = 0x00A1
+)
+
+type state int
+
+const (
+	stWorking state = iota
+	stRunning       // browser running, ask retry
+	stDone
+	stError
+	stConfirmUninstall
+)
+
+type app struct {
+	hwnd      uintptr
+	p         paths
+	uninstall bool
+	st        state
+	percent   int
+	status    string
+	errText   string
+	hover     int // button index or -1
+	logoDC    uintptr
+	logoBmp   uintptr
+	logoSize  int
+}
+
+var theApp *app
+
+type rect struct{ x, y, w, h int }
+
+func (r rect) contains(x, y int) bool {
+	return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h
+}
+
+// buttons returns visible buttons: label + rect + action id.
+type button struct {
+	label   string
+	r       rect
+	id      string
+	primary bool
+}
+
+func (a *app) buttons() []button {
+	center := func(labels ...button) []button {
+		total := 0
+		for _, b := range labels {
+			total += b.r.w + 14
+		}
+		total -= 14
+		x := (winW - total) / 2
+		for i := range labels {
+			labels[i].r.x = x
+			labels[i].r.y = 438
+			labels[i].r.h = 46
+			x += labels[i].r.w + 14
+		}
+		return labels
+	}
+	switch a.st {
+	case stDone:
+		if a.uninstall {
+			return center(button{label: "Bezárás", r: rect{w: 180}, id: "close", primary: true})
+		}
+		return center(
+			button{label: "VANTA indítása", r: rect{w: 220}, id: "launch", primary: true},
+			button{label: "Bezárás", r: rect{w: 160}, id: "close"})
+	case stRunning:
+		return center(
+			button{label: "Ismét", r: rect{w: 180}, id: "retry", primary: true},
+			button{label: "Bezárás", r: rect{w: 160}, id: "close"})
+	case stError:
+		return center(
+			button{label: "Ismét", r: rect{w: 180}, id: "retry", primary: true},
+			button{label: "Bezárás", r: rect{w: 160}, id: "close"})
+	case stConfirmUninstall:
+		return center(
+			button{label: "Eltávolítás", r: rect{w: 200}, id: "uninstall", primary: true},
+			button{label: "Mégse", r: rect{w: 160}, id: "close"})
+	}
+	return nil
+}
+
+func closeRect() rect { return rect{winW - 52, 14, 38, 38} }
+
+// ---------- GDI helpers ----------
+
+func rgb(r, g, b byte) uintptr { return uintptr(uint32(r) | uint32(g)<<8 | uint32(b)<<16) }
+
+func fillRect(dc uintptr, r rect, color uintptr) {
+	brush, _, _ := proc(gdi32, "CreateSolidBrush").Call(color)
+	type winRect struct{ l, t, r, b int32 }
+	wr := winRect{int32(r.x), int32(r.y), int32(r.x + r.w), int32(r.y + r.h)}
+	proc(user32, "FillRect").Call(dc, uintptr(unsafe.Pointer(&wr)), brush)
+	proc(gdi32, "DeleteObject").Call(brush)
+}
+
+func roundRect(dc uintptr, r rect, radius int, fill, border uintptr) {
+	brush, _, _ := proc(gdi32, "CreateSolidBrush").Call(fill)
+	pen, _, _ := proc(gdi32, "CreatePen").Call(0, 1, border)
+	oldBrush, _, _ := proc(gdi32, "SelectObject").Call(dc, brush)
+	oldPen, _, _ := proc(gdi32, "SelectObject").Call(dc, pen)
+	proc(gdi32, "RoundRect").Call(dc, uintptr(r.x), uintptr(r.y),
+		uintptr(r.x+r.w), uintptr(r.y+r.h), uintptr(radius), uintptr(radius))
+	proc(gdi32, "SelectObject").Call(dc, oldBrush)
+	proc(gdi32, "SelectObject").Call(dc, oldPen)
+	proc(gdi32, "DeleteObject").Call(brush)
+	proc(gdi32, "DeleteObject").Call(pen)
+}
+
+func font(size int, bold bool) uintptr {
+	weight := 400
+	if bold {
+		weight = 700
+	}
+	f, _, _ := proc(gdi32, "CreateFontW").Call(
+		uintptr(-size), 0, 0, 0, uintptr(weight), 0, 0, 0,
+		1, 0, 0, 5, 0, uintptr(unsafe.Pointer(utf16("Segoe UI"))))
+	return f
+}
+
+func drawText(dc uintptr, text string, r rect, size int, bold bool, color uintptr, center bool) {
+	f := font(size, bold)
+	old, _, _ := proc(gdi32, "SelectObject").Call(dc, f)
+	proc(gdi32, "SetBkMode").Call(dc, 1) // TRANSPARENT
+	proc(gdi32, "SetTextColor").Call(dc, color)
+	type winRect struct{ l, t, r, b int32 }
+	wr := winRect{int32(r.x), int32(r.y), int32(r.x + r.w), int32(r.y + r.h)}
+	flags := uintptr(0x0010 | 0x0004) // DT_WORDBREAK | DT_VCENTER? keep simple below
+	if center {
+		flags = 0x0001 | 0x0010 // DT_CENTER | DT_WORDBREAK
+	} else {
+		flags = 0x0010
+	}
+	proc(user32, "DrawTextW").Call(dc, uintptr(unsafe.Pointer(utf16(text))),
+		uintptr(len([]rune(text))), uintptr(unsafe.Pointer(&wr)), flags)
+	proc(gdi32, "SelectObject").Call(dc, old)
+	proc(gdi32, "DeleteObject").Call(f)
+}
+
+// makeLogoDC decodes the embedded PNG into a 32bpp DIB for AlphaBlend.
+func (a *app) makeLogoDC() {
+	img, _, err := image.Decode(bytes.NewReader(logoPNG))
+	if err != nil {
+		return
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	a.logoSize = w
+	type bitmapInfoHeader struct {
+		size          uint32
+		width, height int32
+		planes, bpp   uint16
+		compression   uint32
+		sizeImage     uint32
+		xPels, yPels  int32
+		clrUsed       uint32
+		clrImportant  uint32
+	}
+	bi := bitmapInfoHeader{size: 40, width: int32(w), height: -int32(h), planes: 1, bpp: 32}
+	var bits unsafe.Pointer
+	dc, _, _ := proc(user32, "GetDC").Call(0)
+	bmp, _, _ := proc(gdi32, "CreateDIBSection").Call(dc,
+		uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	proc(user32, "ReleaseDC").Call(0, dc)
+	if bmp == 0 || bits == nil {
+		return
+	}
+	px := unsafe.Slice((*byte)(bits), w*h*4)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			r, g, bl, al := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			i := (y*w + x) * 4
+			// premultiplied BGRA for AlphaBlend
+			px[i+0] = byte(bl >> 8)
+			px[i+1] = byte(g >> 8)
+			px[i+2] = byte(r >> 8)
+			px[i+3] = byte(al >> 8)
+		}
+	}
+	memDC, _, _ := proc(gdi32, "CreateCompatibleDC").Call(0)
+	proc(gdi32, "SelectObject").Call(memDC, bmp)
+	a.logoDC, a.logoBmp = memDC, bmp
+}
+
+func (a *app) paint(dc uintptr) {
+	black := rgb(5, 5, 6)
+	white := rgb(255, 255, 255)
+	gray := rgb(168, 168, 175)
+	darkGray := rgb(38, 38, 42)
+	fillRect(dc, rect{0, 0, winW, winH}, black)
+	// subtle border
+	roundRect(dc, rect{1, 1, winW - 2, winH - 2}, 18, black, darkGray)
+
+	// close X
+	cr := closeRect()
+	drawText(dc, "✕", cr, 17, false, gray, true)
+
+	// logo
+	if a.logoDC != 0 {
+		size := 132
+		type blendFunc struct{ op, flags, alpha, format byte }
+		bf := blendFunc{0, 0, 255, 1} // AC_SRC_OVER, AC_SRC_ALPHA
+		proc(msimg32, "AlphaBlend").Call(dc,
+			uintptr((winW-size)/2), 44, uintptr(size), uintptr(size),
+			a.logoDC, 0, 0, uintptr(a.logoSize), uintptr(a.logoSize),
+			uintptr(*(*uint32)(unsafe.Pointer(&bf))))
+	}
+
+	title := "VANTA"
+	subtitle := "Gyors. Sötét. Reklám nélkül."
+	if a.uninstall {
+		subtitle = "Eltávolítás"
+	}
+	drawText(dc, title, rect{0, 188, winW, 58}, 44, true, white, true)
+	drawText(dc, subtitle, rect{0, 248, winW, 30}, 17, false, gray, true)
+	if !a.uninstall {
+		drawText(dc, "Chromium 159  •  teljes uBlock Origin  •  sötét weboldalak  •  saját DNS",
+			rect{0, 282, winW, 26}, 14, false, rgb(120, 120, 128), true)
+	}
+
+	// status / message
+	msg := a.status
+	if a.st == stRunning {
+		msg = "A VANTA (vagy a régi Villám Kiwi) még fut.\nZárd be teljesen a böngészőt, utána nyomd meg az Ismét gombot.\nA profilod, beállításaid és szűrőid megmaradnak."
+	} else if a.st == stError {
+		msg = a.errText
+	} else if a.st == stDone && !a.uninstall {
+		msg = "VANTA kész. A profilod és beállításaid megmaradtak."
+		if _, err := os.Stat(a.p.OldDir); err == nil {
+			// Old pinned taskbar shortcut would still start the old
+			// browser/profile (native new tab, DuckDuckGo); the launch
+			// button always starts the new Vanta.exe.
+			msg += "\nHa a tálcán régi Villám Kiwi ikon van, azt töröld — az a régit indítaná."
+		}
+		if runningBrowser(a.p) != "" {
+			msg += "\nFigyelem: egy böngésző még fut — zárd be, és a VANTA indítása gombbal indítsd az újat."
+		}
+	} else if a.st == stConfirmUninstall {
+		msg = "Eltávolítod a VANTA böngészőt?\nA profilod, beállításaid és szűrőid megmaradnak."
+	}
+	drawText(dc, msg, rect{70, 322, winW - 140, 66}, 16, false, white, true)
+
+	// progress bar (hidden on confirm)
+	if a.st != stConfirmUninstall {
+		track := rect{90, 398, winW - 180, 8}
+		roundRect(dc, track, 8, rgb(30, 30, 34), rgb(30, 30, 34))
+		fw := track.w * a.percent / 100
+		if fw > 0 {
+			roundRect(dc, rect{track.x, track.y, fw, track.h}, 8, white, white)
+		}
+		drawText(dc, fmt.Sprintf("%d%%", a.percent), rect{winW - 170, 410, 80, 24}, 14, true, gray, false)
+	}
+
+	// buttons
+	for i, b := range a.buttons() {
+		fill, border, text := rgb(18, 18, 20), rgb(70, 70, 78), white
+		if b.primary {
+			fill, border, text = white, white, black
+		}
+		if i == a.hover {
+			if b.primary {
+				fill = rgb(220, 220, 225)
+			} else {
+				fill = rgb(34, 34, 38)
+			}
+		}
+		roundRect(dc, b.r, 12, fill, border)
+		drawText(dc, b.label, rect{b.r.x, b.r.y + 11, b.r.w, 26}, 16, true, text, true)
+	}
+}
+
+func (a *app) invalidate() {
+	proc(user32, "InvalidateRect").Call(a.hwnd, 0, 1)
+}
+
+func (a *app) startWork() {
+	a.st = stWorking
+	a.percent = 0
+	if a.uninstall {
+		a.status = "Eltávolítás…"
+	} else {
+		a.status = installSteps[0]
+	}
+	a.invalidate()
+	go func() {
+		prog := func(percent int, status string) {
+			proc(user32, "PostMessageW").Call(a.hwnd, wmAppProg, uintptr(percent),
+				uintptr(unsafe.Pointer(utf16(status))))
+		}
+		if !a.uninstall {
+			if runningBrowser(a.p) != "" {
+				proc(user32, "PostMessageW").Call(a.hwnd, wmAppRunning, 0, 0)
+				return
+			}
+		}
+		var err error
+		if a.uninstall {
+			err = doUninstall(a.p, prog)
+		} else {
+			err = doInstall(a.p, prog)
+		}
+		if err != nil {
+			proc(user32, "PostMessageW").Call(a.hwnd, wmAppError, 0,
+				uintptr(unsafe.Pointer(utf16("Hiba történt: "+err.Error()+"\nA telepítés félbemaradhatott — nyomd meg az Ismét gombot."))))
+			return
+		}
+		proc(user32, "PostMessageW").Call(a.hwnd, wmAppDone, 0, 0)
+	}()
+}
+
+func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+	a := theApp
+	switch msg {
+	case wmPaint:
+		var ps [64]byte
+		dc, _, _ := proc(user32, "BeginPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps[0])))
+		// double buffer
+		memDC, _, _ := proc(gdi32, "CreateCompatibleDC").Call(dc)
+		bmp, _, _ := proc(gdi32, "CreateCompatibleBitmap").Call(dc, winW, winH)
+		old, _, _ := proc(gdi32, "SelectObject").Call(memDC, bmp)
+		a.paint(memDC)
+		proc(gdi32, "BitBlt").Call(dc, 0, 0, winW, winH, memDC, 0, 0, 0x00CC0020)
+		proc(gdi32, "SelectObject").Call(memDC, old)
+		proc(gdi32, "DeleteObject").Call(bmp)
+		proc(gdi32, "DeleteDC").Call(memDC)
+		proc(user32, "EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps[0])))
+		return 0
+	case wmAppProg:
+		a.percent = int(wParam)
+		if lParam != 0 {
+			a.status = syscall.UTF16ToString((*[512]uint16)(unsafe.Pointer(lParam))[:])
+		}
+		a.invalidate()
+		return 0
+	case wmAppDone:
+		a.st, a.percent = stDone, 100
+		a.invalidate()
+		return 0
+	case wmAppRunning:
+		a.st = stRunning
+		a.invalidate()
+		return 0
+	case wmAppError:
+		a.st = stError
+		if lParam != 0 {
+			a.errText = syscall.UTF16ToString((*[1024]uint16)(unsafe.Pointer(lParam))[:])
+		}
+		a.invalidate()
+		return 0
+	case wmMouseMove:
+		x, y := int(int16(lParam)), int(int16(lParam>>16))
+		hover := -1
+		for i, b := range a.buttons() {
+			if b.r.contains(x, y) {
+				hover = i
+			}
+		}
+		if closeRect().contains(x, y) {
+			hover = 99
+		}
+		if hover != a.hover {
+			a.hover = hover
+			a.invalidate()
+		}
+		cursor := uintptr(idcArrow)
+		if hover >= 0 {
+			cursor = idcHand
+		}
+		cur, _, _ := proc(user32, "LoadCursorW").Call(0, cursor)
+		proc(user32, "SetCursor").Call(cur)
+		return 0
+	case wmLButtonDn:
+		x, y := int(int16(lParam)), int(int16(lParam>>16))
+		if closeRect().contains(x, y) {
+			proc(user32, "DestroyWindow").Call(hwnd)
+			return 0
+		}
+		for _, b := range a.buttons() {
+			if b.r.contains(x, y) {
+				return 0 // handled on button-up
+			}
+		}
+		proc(user32, "ReleaseCapture").Call()
+		proc(user32, "SendMessageW").Call(hwnd, wmNCLButtonD, htCaption, 0)
+		return 0
+	case wmLButtonUp:
+		x, y := int(int16(lParam)), int(int16(lParam>>16))
+		for _, b := range a.buttons() {
+			if !b.r.contains(x, y) {
+				continue
+			}
+			switch b.id {
+			case "close":
+				proc(user32, "DestroyWindow").Call(hwnd)
+			case "launch":
+				launchVanta(a.p)
+				proc(user32, "DestroyWindow").Call(hwnd)
+			case "retry", "uninstall":
+				a.startWork()
+			}
+			return 0
+		}
+		return 0
+	case wmClose:
+		proc(user32, "DestroyWindow").Call(hwnd)
+		return 0
+	case wmDestroy:
+		proc(user32, "PostQuitMessage").Call(0)
+		return 0
+	}
+	r, _, _ := proc(user32, "DefWindowProcW").Call(hwnd, uintptr(msg), wParam, lParam)
+	return r
+}
+
+func runGUI(uninstall bool) int {
+	a := &app{p: windowsPaths(), uninstall: uninstall, hover: -1}
+	theApp = a
+	a.makeLogoDC()
+
+	hInst, _, _ := proc(kernel32, "GetModuleHandleW").Call(0)
+	className := utf16("VantaInstaller")
+	icon, _, _ := proc(user32, "LoadIconW").Call(hInst, 1) // rsrc.syso icon id 1
+	type wndClass struct {
+		style     uint32
+		_         uint32
+		wndProc   uintptr
+		clsExtra  int32
+		wndExtra  int32
+		hInstance uintptr
+		hIcon     uintptr
+		hCursor   uintptr
+		hBrush    uintptr
+		menuName  *uint16
+		className *uint16
+	}
+	cursor, _, _ := proc(user32, "LoadCursorW").Call(0, idcArrow)
+	wc := wndClass{style: csDblClks, wndProc: syscall.NewCallback(wndProc),
+		hInstance: hInst, hIcon: icon, hCursor: cursor, className: className}
+	proc(user32, "RegisterClassW").Call(uintptr(unsafe.Pointer(&wc)))
+
+	sw, _, _ := proc(user32, "GetSystemMetrics").Call(0)
+	sh, _, _ := proc(user32, "GetSystemMetrics").Call(1)
+	x := (int(sw) - winW) / 2
+	y := (int(sh) - winH) / 2
+	title := "VANTA Telepítő"
+	if uninstall {
+		title = "VANTA Eltávolító"
+	}
+	hwnd, _, _ := proc(user32, "CreateWindowExW").Call(
+		0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(utf16(title))),
+		uintptr(wsPopup|wsVisible|wsClipChild),
+		uintptr(x), uintptr(y), winW, winH, 0, 0, hInst, 0)
+	if hwnd == 0 {
+		return 1
+	}
+	a.hwnd = hwnd
+	// rounded window corners
+	rgn, _, _ := proc(gdi32, "CreateRoundRectRgn").Call(0, 0, winW+1, winH+1, 24, 24)
+	proc(user32, "SetWindowRgn").Call(hwnd, rgn, 1)
+	proc(user32, "ShowWindow").Call(hwnd, 5)
+	proc(user32, "UpdateWindow").Call(hwnd)
+	proc(user32, "SetForegroundWindow").Call(hwnd)
+
+	if uninstall {
+		a.st = stConfirmUninstall
+		a.invalidate()
+	} else {
+		a.startWork()
+	}
+
+	var msg [48]byte
+	for {
+		r, _, _ := proc(user32, "GetMessageW").Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0)
+		if int32(r) <= 0 {
+			break
+		}
+		proc(user32, "TranslateMessage").Call(uintptr(unsafe.Pointer(&msg[0])))
+		proc(user32, "DispatchMessageW").Call(uintptr(unsafe.Pointer(&msg[0])))
+	}
+	return 0
+}
+
+func main() {
+	args := strings.Join(os.Args[1:], " ")
+	uninstall := strings.Contains(args, "/uninstall") || strings.Contains(args, "-uninstall")
+	silent := strings.Contains(args, "/S") || strings.Contains(args, "/silent")
+	p := windowsPaths()
+
+	// Uninstaller must not delete itself while running from InstallDir:
+	// relaunch from temp, like NSIS does.
+	if uninstall && !strings.Contains(args, "/fromtemp") {
+		self, _ := os.Executable()
+		if strings.EqualFold(self, filepath.Join(p.InstallDir, "Uninstall.exe")) {
+			tmp := filepath.Join(os.TempDir(), "VantaUninstall.exe")
+			if copySelfTo(tmp) == nil {
+				cmdArgs := []string{"/uninstall", "/fromtemp"}
+				if silent {
+					cmdArgs = append(cmdArgs, "/S")
+				}
+				execCommand(tmp, cmdArgs...)
+				return
+			}
+		}
+	}
+
+	if silent {
+		if uninstall {
+			doUninstall(p, nil)
+		} else if runningBrowser(p) == "" {
+			doInstall(p, nil)
+		}
+		return
+	}
+	os.Exit(runGUI(uninstall))
+}
+
+func execCommand(name string, args ...string) {
+	c := exec.Command(name, args...)
+	c.Start()
+}

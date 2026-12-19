@@ -1,0 +1,166 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func writePrefs(t *testing.T, profile, content string) string {
+	t.Helper()
+	dir := filepath.Join(profile, "Default")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "Preferences")
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func readPrefs(t *testing.T, path string) map[string]interface{} {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]interface{}
+	if json.Unmarshal(data, &root) != nil {
+		t.Fatal("invalid json after sync")
+	}
+	return root
+}
+
+func get(root map[string]interface{}, keys ...string) interface{} {
+	cur := interface{}(root)
+	for _, k := range keys {
+		m, ok := cur.(map[string]interface{})
+		if !ok {
+			return nil
+		}
+		cur = m[k]
+	}
+	return cur
+}
+
+// The user's migrated profile: sparse prefs, no search provider,
+// no homepage/helium/session, empty theme id, blue accent default.
+func TestSparseProfileGetsDefaults(t *testing.T) {
+	profile := t.TempDir()
+	path := writePrefs(t, profile, `{
+		"browser": {"theme": {"color_scheme2": 2}},
+		"extensions": {"theme": {"id": ""}},
+		"profile": {"name": ""},
+		"big": 13442158366352893
+	}`)
+	syncProfileDefaults(profile)
+	root := readPrefs(t, path)
+	checks := []struct {
+		keys []string
+		want interface{}
+	}{
+		{[]string{"default_search_provider_data", "template_url_data", "short_name"}, "Google"},
+		{[]string{"homepage"}, "https://szaby.pages.dev/"},
+		{[]string{"homepage_is_newtabpage"}, false},
+		{[]string{"show_home_button"}, true},
+		{[]string{"session", "restore_on_startup"}, float64(5)},
+		{[]string{"helium", "browser", "layout"}, float64(0)},
+		{[]string{"helium", "browser", "rounded_frame"}, false},
+		{[]string{"bookmark_bar", "show_on_all_tabs"}, true},
+		{[]string{"ntp", "shortcuts_visible"}, false},
+		{[]string{"browser", "check_default_browser"}, false},
+		{[]string{"profile", "name"}, "VANTA"},
+		{[]string{"extensions", "theme", "id"}, themeExtensionID},
+		{[]string{"browser", "theme", "is_grayscale2"}, true},
+		{[]string{"browser", "theme", "follows_system_colors"}, false},
+		{[]string{"browser", "theme", "user_color2"}, float64(-12961222)},
+		{[]string{"webkit", "webprefs", "force_dark_mode_enabled"}, true},
+		{[]string{"profile", "content_settings", "exceptions", "popups", "https://mindjart.megnezed.com,*", "setting"}, float64(1)},
+	}
+	for _, c := range checks {
+		if got := get(root, c.keys...); got != c.want {
+			t.Errorf("%v = %v, want %v", c.keys, got, c.want)
+		}
+	}
+	if list, _ := get(root, "extensions", "chrome_url_overrides", "newtab").([]interface{}); len(list) != 1 {
+		t.Errorf("newtab override not seeded: %v", list)
+	}
+	// Large integer preserved exactly (not float-rounded).
+	raw, _ := os.ReadFile(path)
+	if !contains(string(raw), "13442158366352893") {
+		t.Errorf("large int not preserved: %s", raw)
+	}
+}
+
+// Deliberate user settings survive; only DuckDuckGo/missing search
+// and the monochrome accent are forced.
+func TestDeliberateSettingsKept(t *testing.T) {
+	profile := t.TempDir()
+	path := writePrefs(t, profile, `{
+		"browser": {"theme": {"color_scheme2": 1}},
+		"default_search_provider_data": {"template_url_data": {"short_name": "Bing", "keyword": "bing.com"}},
+		"homepage": "https://example.com/",
+		"session": {"restore_on_startup": 1},
+		"helium": {"browser": {"layout": 3, "rounded_frame": true}},
+		"profile": {"name": "Szaby"}
+	}`)
+	syncProfileDefaults(profile)
+	root := readPrefs(t, path)
+	if got := get(root, "default_search_provider_data", "template_url_data", "short_name"); got != "Bing" {
+		t.Errorf("search overwritten: %v", got)
+	}
+	if got := get(root, "homepage"); got != "https://example.com/" {
+		t.Errorf("homepage overwritten: %v", got)
+	}
+	if got := get(root, "session", "restore_on_startup"); got != float64(1) {
+		t.Errorf("startup overwritten: %v", got)
+	}
+	if got := get(root, "helium", "browser", "layout"); got != float64(3) {
+		t.Errorf("layout overwritten: %v", got)
+	}
+	if got := get(root, "profile", "name"); got != "Szaby" {
+		t.Errorf("profile name overwritten: %v", got)
+	}
+	// Light appearance: pages stay original.
+	if got := get(root, "webkit", "webprefs", "force_dark_mode_enabled"); got != false {
+		t.Errorf("light mode force_dark = %v, want false", got)
+	}
+}
+
+func TestDuckDuckGoReplaced(t *testing.T) {
+	profile := t.TempDir()
+	path := writePrefs(t, profile, `{
+		"default_search_provider_data": {"template_url_data": {"short_name": "DuckDuckGo", "keyword": "duckduckgo.com"}}
+	}`)
+	syncProfileDefaults(profile)
+	root := readPrefs(t, path)
+	if got := get(root, "default_search_provider_data", "template_url_data", "short_name"); got != "Google" {
+		t.Errorf("DDG not replaced: %v", got)
+	}
+}
+
+// Second run on an already-synced profile must not rewrite the file.
+func TestNoRewriteWhenUnchanged(t *testing.T) {
+	profile := t.TempDir()
+	path := writePrefs(t, profile, `{"browser": {"theme": {"color_scheme2": 2}}}`)
+	syncProfileDefaults(profile)
+	before, _ := os.Stat(path)
+	time.Sleep(20 * time.Millisecond)
+	syncProfileDefaults(profile)
+	after, _ := os.Stat(path)
+	if !before.ModTime().Equal(after.ModTime()) {
+		t.Errorf("file rewritten although nothing changed")
+	}
+}
+
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}

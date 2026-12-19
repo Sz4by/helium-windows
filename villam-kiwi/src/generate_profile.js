@@ -24,7 +24,7 @@ const prefs = {
   browser: {
     check_default_browser: false,
     has_seen_welcome_page: true,
-    theme: { color_scheme2: 2, is_grayscale2: true, follows_system_colors: false },
+    theme: { color_scheme2: 2, is_grayscale2: true, follows_system_colors: false, user_color2: -12961222, color_variant2: 1 },
   },
   // Dark mode darkens web pages too (Chromium auto-dark for light-only
   // sites); the launcher keeps this in sync with the appearance setting.

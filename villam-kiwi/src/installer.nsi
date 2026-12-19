@@ -4,6 +4,9 @@ RequestExecutionLevel user
 SetCompressor zlib
 
 !include "MUI2.nsh"
+!include "nsDialogs.nsh"
+!include "LogicLib.nsh"
+!include "WinMessages.nsh"
 
 !define APPNAME "VANTA"
 !define APPVERSION "0.23.4.1"
@@ -18,13 +21,27 @@ BrandingText "${APPNAME} - Chromium 159, teljes uBlock Origin, sötét mód"
 !define MUI_ICON "${STAGE}\Vanta.ico"
 !define MUI_UNICON "${STAGE}\Vanta.ico"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Vanta.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "VANTA indítása"
+; Modern one-window VANTA look, Chrome-style but black: no wizard,
+; installation starts immediately on the progress page and advances
+; by itself to the custom finish page. NSIS/MUI2 limits: the window
+; frame and buttons stay native Windows controls (their colours
+; cannot be themed), everything inside is black/white VANTA.
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_BITMAP "installer-header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "installer-welcome.bmp"
+!define MUI_BGCOLOR "000000"
+!define MUI_TEXTCOLOR "FFFFFF"
+!define MUI_INSTFILESPAGE_COLORS "FFFFFF 000000"
+!define MUI_INSTFILESPAGE_PROGRESSBAR "smooth"
+!define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "VANTA"
+!define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "Telepítés kész"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW InstFilesShow
+!define MUI_CUSTOMFUNCTION_GUIINIT VantaGuiInit
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
 
-!insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!insertmacro MUI_PAGE_FINISH
+Page custom FinishPageCreate FinishPageLeave
 
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -39,6 +56,67 @@ VIAddVersionKey "FileDescription" "${APPNAME} telepítő"
 VIAddVersionKey "FileVersion" "${APPVERSION}"
 VIAddVersionKey "ProductVersion" "${APPVERSION}"
 VIAddVersionKey "CompanyName" "Szaby"
+VIAddVersionKey "LegalCopyright" "Szaby"
+
+Var FinishLaunchCheckbox
+Var FinishDialog
+
+Function VantaGuiInit
+  SetCtlColors $HWNDPARENT 0xFFFFFF 0x000000
+FunctionEnd
+
+Function InstFilesShow
+  ; Black page, white text; hide Back (one-window flow, no wizard).
+  SetCtlColors $HWNDPARENT 0xFFFFFF 0x000000
+  GetDlgItem $0 $HWNDPARENT 3
+  ShowWindow $0 0
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  SetCtlColors $0 0xFFFFFF 0x000000
+  GetDlgItem $1 $0 1006
+  SetCtlColors $1 0xFFFFFF 0x000000
+  GetDlgItem $1 $0 1016
+  SetCtlColors $1 0xFFFFFF 0x000000
+FunctionEnd
+
+Function FinishPageCreate
+  nsDialogs::Create 1018
+  Pop $FinishDialog
+  ${If} $FinishDialog == error
+    Abort
+  ${EndIf}
+  SetCtlColors $FinishDialog 0xFFFFFF 0x000000
+  ${NSD_CreateBitmap} 115u 2u 70u 70u ""
+  Pop $0
+  ${NSD_SetImage} $0 "$PLUGINSDIR\installer-logo.bmp" $1
+  ${NSD_CreateLabel} 0u 76u 300u 22u "VANTA kész"
+  Pop $0
+  ${NSD_AddStyle} $0 ${SS_CENTER}
+  CreateFont $1 "Segoe UI" 20 700
+  SendMessage $0 ${WM_SETFONT} $1 1
+  SetCtlColors $0 0xFFFFFF 0x000000
+  ${NSD_CreateLabel} 0u 102u 300u 26u "Gyors. Sötét. Reklám nélkül.$\r$\nChromium 159, teljes uBlock Origin, sötét weboldalak, saját DNS."
+  Pop $0
+  ${NSD_AddStyle} $0 ${SS_CENTER}
+  SetCtlColors $0 0xC8C8C8 0x000000
+  ${NSD_CreateCheckbox} 0u 134u 300u 14u "VANTA indítása"
+  Pop $FinishLaunchCheckbox
+  SetCtlColors $FinishLaunchCheckbox 0xFFFFFF 0x000000
+  ${NSD_Check} $FinishLaunchCheckbox
+  nsDialogs::Show
+  ${NSD_FreeImage} $1
+FunctionEnd
+
+Function FinishPageLeave
+  ${NSD_GetState} $FinishLaunchCheckbox $0
+  ${If} $0 == ${BST_CHECKED}
+    Exec '"$INSTDIR\Vanta.exe"'
+  ${EndIf}
+FunctionEnd
+
+Function .onInit
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\installer-logo.bmp "installer-logo.bmp"
+FunctionEnd
 
 Section "VANTA" SecMain
   ; A running browser locks VantaBrowser.exe/chrome.dll, and the
@@ -67,6 +145,7 @@ Section "VANTA" SecMain
     Abort
   old_not_running:
 
+  DetailPrint "VANTA telepítése…"
   SetOutPath "$INSTDIR"
   File "${STAGE}\Vanta.exe"
   File "${STAGE}\AdGuard bekapcsolasa.exe"
@@ -78,6 +157,7 @@ Section "VANTA" SecMain
   File "${STAGE}\VERZIO.txt"
   File "${STAGE}\Frissites.ps1"
 
+  DetailPrint "Böngészőmotor és bővítmények telepítése…"
   ; Program files: always refreshed on reinstall/update
   RMDir /r "$INSTDIR\Browser"
   RMDir /r "$INSTDIR\Extensions"
@@ -91,6 +171,7 @@ Section "VANTA" SecMain
   ; install and a Villám Kiwi profile exists, migrate (copy) it so
   ; settings, filters and logins carry over. The old folder is left
   ; in place as a backup.
+  DetailPrint "Profil átköltöztetése…"
   IfFileExists "$INSTDIR\Profile\*.*" profile_done 0
     IfFileExists "$LOCALAPPDATA\VillamKiwi\Profile\*.*" 0 fresh_profile
       CreateDirectory "$INSTDIR\Profile"
@@ -101,6 +182,7 @@ Section "VANTA" SecMain
     File /r "${STAGE}\Profile"
   profile_done:
 
+  DetailPrint "Parancsikonok létrehozása…"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   ; Remove old Villám Kiwi shortcuts so only VANTA remains visible
@@ -126,6 +208,9 @@ Section "VANTA" SecMain
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" "EstimatedSize" 565016
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA" "NoRepair" 1
+  DetailPrint "Kész."
+  ; Advance to the finish page by itself (Chrome-style one click).
+  SendMessage $HWNDPARENT ${WM_COMMAND} 1 0
 SectionEnd
 
 Section "Uninstall"

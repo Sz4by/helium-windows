@@ -1,66 +1,20 @@
+//go:build windows
+
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
-// Gaming mode (Vanta-Gaming.exe or --gaming):
-//   - merges aggressive Memory Saver prefs into Profile\Local State before
-//     launch (works on upgrades too, existing profile is not overwritten),
-//   - starts the browser process with BELOW_NORMAL priority class so a
-//     running PC game keeps CPU priority; the active tab stays usable,
-//     inactive tabs are discarded by Memory Saver and reload on click.
-func applyGamingPrefs(profile string) {
-	path := filepath.Join(profile, "Local State")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var root map[string]interface{}
-	if json.Unmarshal(data, &root) != nil {
-		return
-	}
-	pt, _ := root["performance_tuning"].(map[string]interface{})
-	if pt == nil {
-		pt = map[string]interface{}{}
-		root["performance_tuning"] = pt
-	}
-	// MemorySaverModeState kEnabled=2, Aggressiveness kAggressive=2.
-	// Only rewrite Local State when something actually changes, so a
-	// normal gaming launch does no disk write before the browser starts.
-	hem, _ := pt["high_efficiency_mode"].(map[string]interface{})
-	hw, _ := root["hardware_acceleration_mode"].(map[string]interface{})
-	if hem != nil && hem["state"] == float64(2) && hem["aggressiveness"] == float64(2) &&
-		hem["time_before_discard_in_minutes"] == float64(5) &&
-		hw != nil && hw["enabled"] == true {
-		return
-	}
-	pt["high_efficiency_mode"] = map[string]interface{}{
-		"state":                          2,
-		"aggressiveness":                 2,
-		"time_before_discard_in_minutes": 5,
-	}
-	root["hardware_acceleration_mode"] = map[string]interface{}{"enabled": true}
-	out, err := json.Marshal(root)
-	if err != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, out, 0644) == nil {
-		_ = os.Rename(tmp, path)
-	}
-}
-
 // windowsAppsDark reports whether Windows itself is in dark mode
-// (HKCU\...\Themes\Personalize, AppsUseLightTheme=0). Only used when the
-// browser appearance is set to follow the system.
+// (HKCU\...\Themes\Personalize, AppsUseLightTheme=0). Only used when
+// the browser appearance is set to follow the system.
 func windowsAppsDark() bool {
 	advapi32 := syscall.NewLazyDLL("advapi32.dll")
 	regOpen := advapi32.NewProc("RegOpenKeyExW")
@@ -90,92 +44,6 @@ func windowsAppsDark() bool {
 		return true
 	}
 	return value == 0
-}
-
-// syncWebpageDarkMode makes web pages follow the browser appearance:
-// in dark mode Chromium's own auto-dark rendering darkens light-only
-// sites too (webkit.webprefs.force_dark_mode_enabled), in light mode
-// pages stay in their original light form. The appearance lives in
-// browser.theme.color_scheme2 (0=system, 1=light, 2=dark); profiles
-// from older packages have no value stored, and VANTA's default
-// appearance is dark, so a missing value is seeded as dark. Switching
-// appearance inside the browser takes effect on the pages after the
-// browser is fully closed and reopened, because the launcher syncs
-// the page-darkening switch before start.
-func syncWebpageDarkMode(profile string) {
-	path := filepath.Join(profile, "Default", "Preferences")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber() // keep large integers in Preferences exact
-	var root map[string]interface{}
-	if dec.Decode(&root) != nil {
-		return
-	}
-	getMap := func(parent map[string]interface{}, key string) map[string]interface{} {
-		m, _ := parent[key].(map[string]interface{})
-		if m == nil {
-			m = map[string]interface{}{}
-			parent[key] = m
-		}
-		return m
-	}
-	theme := getMap(getMap(root, "browser"), "theme")
-	scheme, hasScheme := theme["color_scheme2"].(json.Number)
-	dark := true
-	changed := false
-	if !hasScheme {
-		// Older package: appearance was never stored. Seed dark,
-		// which is VANTA's default look.
-		theme["color_scheme2"] = json.Number("2")
-		changed = true
-	} else {
-		switch scheme.String() {
-		case "1": // light
-			dark = false
-		case "0": // follow Windows
-			dark = windowsAppsDark()
-		default: // 2 = dark
-			dark = true
-		}
-	}
-	webprefs := getMap(getMap(root, "webkit"), "webprefs")
-	if current, ok := webprefs["force_dark_mode_enabled"].(bool); !ok || current != dark {
-		webprefs["force_dark_mode_enabled"] = dark
-		changed = true
-	}
-	// Popup allowance for the NetMozi/Megnezed link pages: their
-	// "Lejátszás" buttons open the player hosts (voe.sx, mxdrop.click)
-	// in a new tab/window, which Chromium's popup blocker otherwise
-	// swallows silently. Scoped to these origins only; popups stay
-	// blocked everywhere else. Synced here so migrated profiles get
-	// it too, written only when something actually changes.
-	popups := getMap(getMap(getMap(getMap(root, "profile"),
-		"content_settings"), "exceptions"), "popups")
-	for _, origin := range []string{
-		"https://mindjart.megnezed.com,*",
-		"https://netmozi.com,*",
-		"https://www.netmozi.com,*",
-	} {
-		entry, _ := popups[origin].(map[string]interface{})
-		if entry == nil || entry["setting"] != json.Number("1") {
-			popups[origin] = map[string]interface{}{"setting": json.Number("1")}
-			changed = true
-		}
-	}
-	if !changed {
-		return
-	}
-	out, err := json.Marshal(root)
-	if err != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, out, 0600) == nil {
-		_ = os.Rename(tmp, path)
-	}
 }
 
 func setBelowNormalPriority(pid int) {
@@ -239,7 +107,7 @@ func main() {
 	if bitwarden {
 		exts = append(exts, filepath.Join(root, "Extensions", "Bitwarden"))
 	}
-	syncWebpageDarkMode(profile)
+	syncProfileDefaults(profile)
 	if gaming {
 		applyGamingPrefs(profile)
 		// No autoplay media eating CPU/data next to a game; click plays.
@@ -252,10 +120,37 @@ func main() {
 		"--no-first-run",
 		"--no-default-browser-check",
 	}
-	browserArgs = append(browserArgs, args...)
-	cmd := exec.Command(browser, browserArgs...)
-	cmd.Dir = root
-	if cmd.Start() == nil && gaming && cmd.Process != nil {
+	start := func(extra []string) *exec.Cmd {
+		cmd := exec.Command(browser, append(append([]string{}, browserArgs...), extra...)...)
+		cmd.Dir = root
+		if cmd.Start() != nil {
+			return nil
+		}
+		return cmd
+	}
+	if len(args) > 0 {
+		// Explicit URL/flags (link opening etc.): single phase, as before.
+		cmd := start(args)
+		if cmd != nil && gaming && cmd.Process != nil {
+			setBelowNormalPriority(cmd.Process.Pid)
+		}
+		return
+	}
+	// Two-phase start so the first tab is the VANTA new tab page, not
+	// the built-in one: the startup tab is created before command-line
+	// extensions register their chrome_url_overrides, so a plain start
+	// shows the native new tab (huge V logo) and only Ctrl+T gets the
+	// VANTA page. Starting windowless first lets the extension system
+	// come up; the second invocation then opens the new tab page with
+	// the override active. Verified on the same engine version
+	// (Linux): plain start = native NTP, two-phase = VANTA NTP with
+	// tiles, already at a 400 ms gap. 900 ms leaves headroom for a
+	// slower Windows disk. If the browser is already running, phase 1
+	// is a no-op forward and phase 2 opens a fresh VANTA tab.
+	cmd := start([]string{"--no-startup-window"})
+	if cmd != nil && gaming && cmd.Process != nil {
 		setBelowNormalPriority(cmd.Process.Pid)
 	}
+	time.Sleep(900 * time.Millisecond)
+	start([]string{"chrome://newtab/"})
 }

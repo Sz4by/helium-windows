@@ -41,7 +41,9 @@ theme_manifest = os.path.join(ext_root, 'VantaTheme', 'manifest.json')
 tm = json.load(open(theme_manifest))
 tm['theme']['colors'].update({'toolbar': [18,18,18], 'omnibox_background': [34,34,34],
     'button_background': [36,36,36], 'frame': [12,12,12], 'frame_inactive': [20,20,20]})
-tm['version'] = '1.1'
+tm['version'] = '1.3'
+tm['name'] = 'VANTA Monochrome'
+tm['homepage_url'] = 'https://szaby.pages.dev/'
 json.dump(tm, open(theme_manifest, 'w'), indent=1)
 cached = os.path.join(ext_root, 'VantaTheme', 'Cached Theme.pak')
 if os.path.exists(cached):

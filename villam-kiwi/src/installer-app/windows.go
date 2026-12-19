@@ -1,0 +1,282 @@
+//go:build windows
+
+package main
+
+// Raw Win32 GUI + COM shortcuts + registry for the VANTA installer.
+// No external dependencies: user32/gdi32/ole32/shell32/advapi32 via syscall.
+
+import (
+	_ "embed"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"unsafe"
+)
+
+//go:embed payload.zip
+var payloadZip []byte
+
+//go:embed logo.png
+var logoPNG []byte
+
+var (
+	user32   = syscall.NewLazyDLL("user32.dll")
+	gdi32    = syscall.NewLazyDLL("gdi32.dll")
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	ole32    = syscall.NewLazyDLL("ole32.dll")
+	shell32  = syscall.NewLazyDLL("shell32.dll")
+	advapi32 = syscall.NewLazyDLL("advapi32.dll")
+	msimg32  = syscall.NewLazyDLL("msimg32.dll")
+)
+
+func proc(d *syscall.LazyDLL, name string) *syscall.LazyProc { return d.NewProc(name) }
+
+func utf16(s string) *uint16 {
+	p, _ := syscall.UTF16PtrFromString(s)
+	return p
+}
+
+// ---------- known folders ----------
+
+type guid struct {
+	a    uint32
+	b, c uint16
+	d    [8]byte
+}
+
+var (
+	folderDesktop  = guid{0xB4BFCC3A, 0xDB2C, 0x424C, [8]byte{0xB0, 0xC7, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41}}
+	folderPrograms = guid{0xA77F5D77, 0x2E2B, 0x44C3, [8]byte{0xA6, 0xA2, 0xAB, 0xA6, 0x01, 0x05, 0x4A, 0x51}}
+)
+
+func knownFolder(g guid, fallback string) string {
+	var out *uint16
+	r, _, _ := proc(shell32, "SHGetKnownFolderPath").Call(
+		uintptr(unsafe.Pointer(&g)), 0, 0, uintptr(unsafe.Pointer(&out)))
+	if r == 0 && out != nil {
+		s := syscall.UTF16ToString((*[512]uint16)(unsafe.Pointer(out))[:])
+		proc(ole32, "CoTaskMemFree").Call(uintptr(unsafe.Pointer(out)))
+		if s != "" {
+			return s
+		}
+	}
+	return fallback
+}
+
+func windowsPaths() paths {
+	local := os.Getenv("LOCALAPPDATA")
+	home, _ := os.UserHomeDir()
+	desktop := knownFolder(folderDesktop, filepath.Join(home, "Desktop"))
+	programs := knownFolder(folderPrograms, filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs"))
+	return defaultPaths(local, desktop, programs)
+}
+
+// ---------- registry ----------
+
+const (
+	hkeyCurrentUser = 0x80000001
+	keyAllAccess    = 0xF003F
+	regSZ           = 1
+	regDWORD        = 4
+)
+
+func regSetString(subkey, name, value string) error {
+	var key uintptr
+	r, _, _ := proc(advapi32, "RegCreateKeyExW").Call(hkeyCurrentUser,
+		uintptr(unsafe.Pointer(utf16(subkey))), 0, 0, 0, keyAllAccess, 0,
+		uintptr(unsafe.Pointer(&key)), 0)
+	if r != 0 {
+		return fmt.Errorf("registry kulcs nem hozható létre: %s", subkey)
+	}
+	defer proc(advapi32, "RegCloseKey").Call(key)
+	v := utf16(value)
+	r, _, _ = proc(advapi32, "RegSetValueExW").Call(key,
+		uintptr(unsafe.Pointer(utf16(name))), 0, regSZ,
+		uintptr(unsafe.Pointer(v)), uintptr((len(value)+1)*2))
+	if r != 0 {
+		return fmt.Errorf("registry érték nem írható: %s", name)
+	}
+	return nil
+}
+
+func regSetDWORD(subkey, name string, value uint32) error {
+	var key uintptr
+	r, _, _ := proc(advapi32, "RegCreateKeyExW").Call(hkeyCurrentUser,
+		uintptr(unsafe.Pointer(utf16(subkey))), 0, 0, 0, keyAllAccess, 0,
+		uintptr(unsafe.Pointer(&key)), 0)
+	if r != 0 {
+		return fmt.Errorf("registry kulcs nem hozható létre: %s", subkey)
+	}
+	defer proc(advapi32, "RegCloseKey").Call(key)
+	r, _, _ = proc(advapi32, "RegSetValueExW").Call(key,
+		uintptr(unsafe.Pointer(utf16(name))), 0, regDWORD,
+		uintptr(unsafe.Pointer(&value)), 4)
+	if r != 0 {
+		return fmt.Errorf("registry érték nem írható: %s", name)
+	}
+	return nil
+}
+
+func regDeleteTree(subkey string) {
+	proc(advapi32, "RegDeleteTreeW").Call(hkeyCurrentUser,
+		uintptr(unsafe.Pointer(utf16(subkey))))
+}
+
+func writeRegistry(p paths) error {
+	_, total, _ := payloadInfo(payloadZip)
+	estKB := int(total / 1024)
+	if err := regSetString(`Software\VANTA`, "InstallDir", p.InstallDir); err != nil {
+		return err
+	}
+	sub := `Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA`
+	for name, v := range registryValues(p, estKB) {
+		switch val := v.(type) {
+		case string:
+			if err := regSetString(sub, name, val); err != nil {
+				return err
+			}
+		case int:
+			if err := regSetDWORD(sub, name, uint32(val)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// ---------- COM shortcuts (IShellLinkW) ----------
+
+var (
+	clsidShellLink = guid{0x00021401, 0x0000, 0x0000, [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+	iidShellLinkW  = guid{0x000214F9, 0x0000, 0x0000, [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+	iidPersistFile = guid{0x0000010B, 0x0000, 0x0000, [8]byte{0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+)
+
+func comCall(obj uintptr, index int, args ...uintptr) uintptr {
+	vtbl := *(*uintptr)(unsafe.Pointer(obj))
+	fn := *(*uintptr)(unsafe.Pointer(vtbl + uintptr(index)*unsafe.Sizeof(uintptr(0))))
+	all := append([]uintptr{obj}, args...)
+	r, _, _ := syscall.SyscallN(fn, all...)
+	return r
+}
+
+func createShortcut(s shortcut) error {
+	proc(ole32, "CoInitializeEx").Call(0, 2) // COINIT_APARTMENTTHREADED
+	defer proc(ole32, "CoUninitialize").Call()
+	var link uintptr
+	r, _, _ := proc(ole32, "CoCreateInstance").Call(
+		uintptr(unsafe.Pointer(&clsidShellLink)), 0, 1, // CLSCTX_INPROC_SERVER
+		uintptr(unsafe.Pointer(&iidShellLinkW)), uintptr(unsafe.Pointer(&link)))
+	if r != 0 || link == 0 {
+		return fmt.Errorf("parancsikon nem hozható létre (COM hiba %d)", r)
+	}
+	defer comCall(link, 2) // Release
+	// IShellLinkW: SetPath=20, SetWorkingDirectory=9, SetIconLocation=17
+	comCall(link, 20, uintptr(unsafe.Pointer(utf16(s.Target))))
+	comCall(link, 9, uintptr(unsafe.Pointer(utf16(filepath.Dir(s.Target)))))
+	if s.IconPath != "" {
+		comCall(link, 17, uintptr(unsafe.Pointer(utf16(s.IconPath))), 0)
+	}
+	var persist uintptr
+	r = comCall(link, 0, uintptr(unsafe.Pointer(&iidPersistFile)), uintptr(unsafe.Pointer(&persist)))
+	if r != 0 || persist == 0 {
+		return fmt.Errorf("parancsikon mentése nem sikerült (COM hiba %d)", r)
+	}
+	defer comCall(persist, 2)
+	if err := os.MkdirAll(filepath.Dir(s.LinkPath), 0o755); err != nil {
+		return err
+	}
+	// IPersistFile::Save = 6
+	r = comCall(persist, 6, uintptr(unsafe.Pointer(utf16(s.LinkPath))), 1)
+	if r != 0 {
+		return fmt.Errorf("parancsikon mentése nem sikerült: %s", s.LinkPath)
+	}
+	return nil
+}
+
+func createShortcuts(p paths) error {
+	for _, old := range oldShortcuts(p) {
+		os.RemoveAll(old)
+	}
+	for _, s := range shortcuts(p) {
+		if err := createShortcut(s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---------- install / uninstall orchestration ----------
+
+func copySelfTo(dest string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(self, dest) {
+		return nil
+	}
+	in, err := os.Open(self)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	buf := make([]byte, 1<<20)
+	for {
+		n, rerr := in.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				out.Close()
+				return werr
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	return out.Close()
+}
+
+func doInstall(p paths, prog progressFn) error {
+	if err := installFiles(payloadZip, p, prog); err != nil {
+		return err
+	}
+	if prog != nil {
+		prog(96, installSteps[4])
+	}
+	if err := copySelfTo(filepath.Join(p.InstallDir, "Uninstall.exe")); err != nil {
+		return fmt.Errorf("az eltávolító másolása nem sikerült: %w", err)
+	}
+	if err := createShortcuts(p); err != nil {
+		return err
+	}
+	if err := writeRegistry(p); err != nil {
+		return err
+	}
+	if prog != nil {
+		prog(100, installSteps[5])
+	}
+	return nil
+}
+
+func doUninstall(p paths, prog progressFn) error {
+	if err := uninstallFiles(p, prog); err != nil {
+		return err
+	}
+	regDeleteTree(`Software\Microsoft\Windows\CurrentVersion\Uninstall\VANTA`)
+	regDeleteTree(`Software\VANTA`)
+	return nil
+}
+
+func launchVanta(p paths) {
+	cmd := exec.Command(filepath.Join(p.InstallDir, "Vanta.exe"))
+	cmd.Dir = p.InstallDir
+	cmd.Start()
+}

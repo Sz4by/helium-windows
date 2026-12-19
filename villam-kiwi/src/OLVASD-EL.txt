@@ -3,7 +3,10 @@ VANTA PC - Windows x64
 
 Kétféleképpen használható:
 1. Telepítővel (ajánlott): VANTA-Setup.exe
-   Úgy települ, mint a Chrome: nem kér rendszergazdai jogot,
+   Egyablakos, egykattintásos telepítő, mint a Chrome-é, csak
+   VANTA fekete-fehér dizájnnal: elindítod, magától telepít,
+   a végén egy gombbal indíthatod a böngészőt. Nem kér
+   rendszergazdai jogot,
    a %LOCALAPPDATA%\VANTA mappába kerül, parancsikont tesz
    az Asztalra és a Start menübe, és a Windows Alkalmazások
    listájából eltávolítható.
@@ -38,7 +41,13 @@ Mi van benne?
   Bekapcsolás: "AdGuard bekapcsolasa.exe" indítása.
   (Első AdGuard-indításkor megnyílik az AdGuard üdvözlő oldala.)
   A beállítás-mentésed a Szurok mappában importálható.
-- Modern fekete-fehér VANTA kinézet, sötét mód,
+- Modern fekete-fehér VANTA kinézet, sötét mód, szürke
+  kiemelő színnel. (A beállítások néhány kapcsolója a
+  Chromium alap kiemelő színét használhatja, azt a téma
+  nem tudja felülírni.) Induláskor az ablak kb. egy
+  másodperc múlva jelenik meg a saját VANTA újlappal: az
+  indító előbb háttérben elindítja a böngészőt, hogy az első
+  lap is a saját újlap legyen, ne a beépített.
   modern saját újlap oldal Google keresővel és
   gyorsindító csempékkel (Szaby, YouTube, NetMozi)
 - A weboldalak is sötétednek sötét módban: amelyik oldalnak
@@ -110,10 +119,12 @@ Beállítások -> Teljesítmény menüben tudod.
 Kereső: Google
 --------------
 Az alapértelmezett kereső a Google, az újlap keresője is
-Google-lal keres. Ha meglévő profilod van és nálad még nem
-Google az alapértelmezett: Beállítások -> Keresőmotor ->
-Google kiválasztása. (Frissítéskor a profilod megmarad,
-ezért ott kézzel kell átállítani.)
+Google-lal keres. Ha a meglévő profilodban DuckDuckGo volt
+vagy nem volt kereső beállítva, az indító magától Google-ra
+állítja; ha tudatosan másik keresőt választottál, azt nem
+írja felül. Ugyanígy pótolja a hiányzó alapbeállításokat is
+(kezdőlap, indulás, elrendezés, könyvjelzősáv), a meglévő
+beállításaid felülírása nélkül.
 
 Gyorsítás (Puffin-ötletek helyben)
 ---------------------------------
