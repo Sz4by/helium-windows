@@ -1,0 +1,61 @@
+<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>Villám Kiwi</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#fff;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 20px;
+ background:radial-gradient(900px 520px at 50% -10%,#2b2b2b 0%,#141414 55%,#0a0a0a 100%)}
+.logo{width:104px;height:104px;border-radius:28px;box-shadow:0 18px 44px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)}
+h1{font-size:34px;font-weight:650;letter-spacing:.4px;margin:20px 0 6px}
+.sub{color:#a8a8a8;font-size:14px;margin:0 0 30px;letter-spacing:.2px}
+form{width:min(680px,92vw)}
+.search{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 24px;border-radius:999px;
+ background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+ backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ box-shadow:0 14px 36px rgba(0,0,0,.45);transition:border-color .15s,background .15s,box-shadow .15s}
+.search:focus-within{border-color:rgba(255,255,255,.65);background:rgba(255,255,255,.09);
+ box-shadow:0 14px 36px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.08)}
+.search svg{flex:none;opacity:.75}
+input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font-size:17px;padding:12px 0}
+input::placeholder{color:#9a9a9a}
+button{flex:none;border:0;cursor:pointer;border-radius:999px;padding:12px 24px;font-size:15px;font-weight:600;
+ background:#fff;color:#0a0a0a;transition:transform .12s,opacity .12s}
+button:hover{opacity:.88}button:active{transform:scale(.97)}
+.tiles{margin-top:34px;display:grid;grid-template-columns:repeat(4,minmax(104px,132px));gap:14px;justify-content:center}
+.tile{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 10px 16px;border-radius:20px;
+ color:#fff;text-decoration:none;font-size:14px;font-weight:550;
+ background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);
+ backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+ transition:transform .15s,background .15s,border-color .15s}
+.tile:hover{transform:translateY(-3px);background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.35)}
+.tile .ic{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+ background:rgba(255,255,255,.10);font-size:19px;font-weight:700}
+@media(max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(120px,150px))}h1{font-size:28px}}
+</style></head>
+<body>
+<img class="logo" src="icon.png" alt="">
+<h1>Villám Kiwi</h1>
+<p class="sub">Gyors, tiszta, reklámmentes</p>
+<form id="f" action="https://www.google.com/search" method="get">
+ <div class="search">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+  <input id="q" name="q" placeholder="Keresés Google-lal vagy webcím" autofocus autocomplete="off">
+  <input type="hidden" name="hl" value="hu">
+  <button type="submit">Keresés</button>
+ </div>
+</form>
+<div class="tiles">
+ <a class="tile" href="https://szaby.pages.dev/"><span class="ic">S</span>Szaby</a>
+ <a class="tile" href="https://www.youtube.com/"><span class="ic">▶</span>YouTube</a>
+ <a class="tile" href="https://netmozi.com/"><span class="ic">N</span>NetMozi</a>
+ <a class="tile" href="villam://settings/"><span class="ic">⚙</span>Beállítások</a>
+</div>
+<script>
+document.getElementById('f').addEventListener('submit',function(e){
+ var v=document.getElementById('q').value.trim();
+ if(/^[^\s]+\.[^\s]{2,}(\/\S*)?$/.test(v)&&v.indexOf(' ')<0){
+   e.preventDefault();
+   location.href=(/^https?:\/\//.test(v)?v:'https://'+v);
+ }
+});
+</script>
+</body></html>

@@ -1,0 +1,12 @@
+{
+ "manifest_version": 3,
+ "name": "Villám Kiwi Új lap",
+ "version": "1.0",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5onKPwlpgbIMxU0EefNsPXtPdaF3k1kAu08T5NVihv6WpHUMGlhFHZB2nxxDhBTLQMczeI0MlfKwM6IMiOb+rbMD6NiUsmmGzq/iYH0KOL50Y3UEfeIUs4DfOcYvpWVwy41vMXpkY16NDU1TUsElRJN9Y71iorpKHe8rIvjgG+3frxbMDepE2kHCTMNdqTTB/NXo5shUNi5Yrya0RrN1u2cFF7VwLHoFzfWsa0o4TRJGl8WDotQg4gc+Mu0mQUTx91oqcjV653beB8xlmXR8SWyzXWzlbuVrW05A89oGllLBLZ203X96BJtbu9AuttWV0TgtK78crmM4Xbc4lFYuHwIDAQAB",
+ "chrome_url_overrides": {
+  "newtab": "ntp.html"
+ },
+ "icons": {
+  "128": "icon.png"
+ }
+}

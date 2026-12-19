@@ -1,0 +1,62 @@
+Villám Kiwi PC — forráskód
+===========================
+
+Ez a csomag a Villám Kiwi PC saját forráskódját tartalmazza: az indítót,
+a telepítőt, az újlapot, a témát és azokat a szkripteket, amik a
+böngészőt átnevezik és a villam:// belső címet beállítják.
+
+Mi van benne?
+-------------
+src/launcher.go        Indítóprogram (Go). A VillamKiwi.exe,
+                       VillamKiwi-Gaming.exe és az "AdGuard
+                       bekapcsolasa.exe" is ebből készül; a fájlnév
+                       dönti el, melyik módban indul. Gaming módban
+                       alacsonyabb CPU-prioritást és memóriakímélő
+                       beállításokat kapcsol be.
+src/go.mod             A Go modul leírása.
+src/installer.nsi      Telepítő (NSIS). Magyar/angol felület, felhasználói
+                       mappába telepít rendszergazda jog nélkül, asztali
+                       és Start menü parancsikonokkal. Újratelepítéskor a
+                       meglévő profilt nem írja felül.
+src/ntp.html           A modern fekete-fehér újlap (Google keresővel).
+src/rebrand.py         Átnevező szkript (Python): a felület szövegeiben
+                       Helium helyett Villám Kiwi szerepel.
+src/villam_scheme.py   A villam:// belső cím beállítása (Python):
+                       villam://settings, villam://version stb.
+src/build_package.py   A portable csomag összeállítása.
+src/generate_profile.js Az alapértelmezett profil beállításainak
+                       előállítása (Classic elrendezés, saját DNS,
+                       Google kereső, gaming beállítások).
+src/verify_bitwarden.js Ellenőrző szkript a Bitwarden bővítményhez.
+src/Frissites.ps1      Frissítő (PowerShell): letölti az új motorverziót,
+                       ellenőrzi, és újra alkalmazza az átnevezést meg a
+                       villam:// beállítást. A profil és a bővítmények
+                       megmaradnak.
+src/OLVASD-EL.txt      A felhasználói leírás, ami a csomagba is bekerül.
+Extensions/VillamKiwiTheme/  A fekete-fehér téma bővítménye.
+Extensions/VillamKiwiNTP/    Az újlap bővítménye.
+assets/                A Villám Kiwi ikon (ico/png).
+README.md              Fejlesztői jegyzetek a buildről és ellenőrzésekről.
+
+Hogyan épül fel?
+----------------
+- Indító: Go fordítóval, Windowsra (windows/amd64, GUI mód), az
+  assets/VillamKiwi.ico ikonnal.
+- Telepítő: NSIS (makensis) az src/installer.nsi alapján.
+- Átnevezés és villam:// : Python szkriptek (src/rebrand.py,
+  src/villam_scheme.py), amik a kész böngészőfájlokon dolgoznak.
+- Csomagolás: src/build_package.py állítja össze a portable zipet.
+
+Mi NINCS benne, és miért?
+-------------------------
+A böngészőmotor maga nem a mi kódunk, hanem nyílt forrású upstream
+projekt, ezért nincs ebben a csomagban:
+- Helium / Chromium motor: github.com/imputnet/helium-windows és
+  github.com/imputnet/helium-chromium
+- uBlock Origin: github.com/gorhill/uBlock
+- Bitwarden bővítmény: github.com/bitwarden/clients
+Szintén kimaradt: a kész binárisok (exe/dll/pak fájlok), a személyes
+profil (beállítások, előzmények), a letöltött bővítmény-csomagok
+(uBlock Origin, AdGuard, Bitwarden kész buildjei) és a személyes
+szűrőlisták mentései. Ezek nélkül is ez a teljes saját forrásunk;
+a motor a fenti repókból szerezhető be.

@@ -1,0 +1,154 @@
+Villám Kiwi PC - Windows x64
+==========================================
+
+Kétféleképpen használható:
+1. Telepítővel (ajánlott): VillamKiwi-Setup.exe
+   Úgy települ, mint a Chrome: nem kér rendszergazdai jogot,
+   a %LOCALAPPDATA%\VillamKiwi mappába kerül, parancsikont tesz
+   az Asztalra és a Start menübe, és a Windows Alkalmazások
+   listájából eltávolítható.
+   Újratelepítéskor/frissítéskor a Profile mappa (beállítások,
+   könyvjelzők, szűrők, bejelentkezések) NEM íródik felül.
+   Eltávolításkor a programfájlok törlődnek, de a Profile mappa
+   megmarad, hogy ne vesszenek el az adataid. Ha teljesen
+   törölni akarod, a %LOCALAPPDATA%\VillamKiwi mappát kézzel
+   töröld az eltávolítás után.
+2. Portable módon: csomagold ki a zipet egy mappába, és indítsd
+   a VillamKiwi.exe-t. A profil a Profile mappában marad, így
+   pendrive-ról is vihető.
+
+Mi van benne?
+- Villám Kiwi böngésző 0.23.4.1, Chromium 159.0.8154.112 motorral
+  (Google-szolgáltatások nélküli Chromium alap, béta állapotú)
+- Teljes uBlock Origin 1.77.4 beépítve és bekapcsolva (nem Lite),
+  a 27 szűrőlistáddal (magyar HUN-0 listával) és saját
+  szűrőiddel, NetMozi szabályokkal együtt visszaállítva
+- Bitwarden jelszókezelő bővítmény 2026.11.2 bekapcsolva
+  (lásd lent: jelszó-szinkron és automatikus kitöltés)
+- AdGuard 5.6.3.12 jelen van, de alapból NEM töltődik be.
+  Bekapcsolás: "AdGuard bekapcsolasa.exe" indítása.
+  (Első AdGuard-indításkor megnyílik az AdGuard üdvözlő oldala.)
+  A beállítás-mentésed a Szurok mappában importálható.
+- Modern fekete-fehér Villám Kiwi kinézet, sötét mód,
+  modern saját újlap oldal Google keresővel és
+  gyorsindító csempékkel (Szaby, YouTube, NetMozi)
+- Classic elrendezés: fülek felül, alatta a címsáv, lekerekített
+  keret kikapcsolva
+- Saját DNS (DoH) beállítva
+- Könyvjelzősáv: Szaby, YouTube, NetMozi
+
+Jelszó-szinkron és automatikus kitöltés (Bitwarden)
+----------------------------------------------------
+A Villám Kiwiban szándékosan NINCS Google-bejelentkezés és Google
+szinkron, ezért a Chrome-ban mentett jelszavaid nem jönnek át
+maguktól. Ezt a Bitwarden pótolja: ingyenes fiókkal a
+jelszavaid minden eszközödön szinkronizálódnak, és bejelentkezés
+után a böngésző automatikusan kitölti őket, mint a Chrome.
+
+Beállítás (egyszer kell megcsinálni):
+1. Hozz létre ingyenes fiókot a https://bitwarden.com oldalon.
+   A mesterjelszót jól jegyezd meg, azt senki nem tudja
+   visszaállítani helyetted.
+2. A Villám Kiwiben kattints a Bitwarden ikonra az eszköztáron,
+   és jelentkezz be a fiókoddal.
+3. Ha a jelszavaid eddig a Chrome-ban voltak:
+   a) Chrome-ban: Beállítások -> Automatikus kitöltés ->
+      Google Jelszókezelő -> Beállítások -> Jelszavak
+      exportálása. Ez egy CSV fájlt ment le.
+   b) A Bitwarden webes felületén (vault.bitwarden.com):
+      Eszközök (Tools) -> Importálás (Import data) ->
+      formátum: Chrome (csv), és töltsd fel a CSV fájlt.
+   c) FONTOS: az exportált CSV-ben minden jelszavad olvashatóan
+      benne van. Soha ne küldd el senkinek, és importálás után
+      azonnal töröld a fájlt a gépedről.
+4. Ezután a Bitwarden ikonra kattintva, vagy a bejelentkezési
+   mezőnél megjelenő Bitwarden gombra kattintva kitölti a
+   felhasználónevet és a jelszót. Telefonra is telepítheted a
+   Bitwarden appot ugyanazzal a fiókkal, ott is működik.
+
+Megjegyzés: csak a jelszavak szinkronizálódnak. A könyvjelzők
+és az előzmények nem szinkronizálódnak a Google fiókoddal.
+
+Gaming mód (kevés RAM, gyors aktív fül)
+---------------------------------------
+Ha PC játék mellett fut a böngésző, indítsd a
+"VillamKiwi-Gaming.exe"-t (telepítés után "Villám Kiwi Gaming"
+parancsikon az Asztalon és a Start menüben):
+- A böngésző alacsonyabb CPU-prioritást kap, így a játéké az
+  elsőbbség; az aktív fül így is használható marad.
+- A Memory Saver agresszív módban altatja a nem használt
+  füleket (kb. 5 perc inaktivitás után), így azok RAM-ot és
+  CPU-t szabadítanak fel. Az elaltatott fülre kattintva az
+  oldal újratöltődik - ez a csere a kevés memóriáért.
+- A hang/videó lejátszása és a letöltések általában
+  megakadályozzák a fül elaltatását.
+- A hardveres (GPU) gyorsítás bekapcsolva marad, az aktív
+  oldal gyorsan tölt és gördül.
+A Memory Saver új telepítésnél alapból is be van kapcsolva
+agresszív módban; frissítésnél a Gaming indító állítja be,
+a meglévő profilod felülírása nélkül. Kikapcsolni a
+Beállítások -> Teljesítmény menüben tudod.
+
+Kereső: Google
+--------------
+Az alapértelmezett kereső a Google, az újlap keresője is
+Google-lal keres. Ha meglévő profilod van és nálad még nem
+Google az alapértelmezett: Beállítások -> Keresőmotor ->
+Google kiválasztása. (Frissítéskor a profilod megmarad,
+ezért ott kézzel kell átállítani.)
+
+Gyorsítás (Puffin-ötletek helyben)
+---------------------------------
+A Puffin felhős renderelése NINCS benne: nincs szerver, minden
+helyben, a gépeden fut, az adataid nem mennek külső szerverre.
+Ami helyben megoldható, az benne van:
+- uBlock Origin blokkolja a nehéz reklámokat/követőket, így az
+  oldalak eleve könnyebben töltődnek.
+- DNS előkeresés és előkapcsolódás bekapcsolva az aktív fül
+  gyors betöltéséhez; a spekulatív előrenderelést a böngésző
+  korlátozza, hogy ne egyen RAM-ot.
+- Tömörítési szótár (compression dictionary) bekapcsolva:
+  kevesebb adat, gyorsabb ismételt betöltés.
+- Hardveres GPU gyorsítás bekapcsolva.
+- Gaming módban a videók nem indulnak el maguktól
+  (autoplay csak kattintásra), így nem eszik a CPU-t játék
+  mellett; kattintásra ugyanúgy lejátszódnak.
+- Háttérfülek altatása Memory Saverrel (lásd Gaming mód).
+- Asztali nézet alapból PC-n; a videó teljes képernyő/mozi
+  mód a böngésző saját funkciója, működik.
+
+Frissítés: Frissites.ps1
+Jobb klikk -> Futtatás PowerShell-lel. Letölti a legújabb stabil
+böngészőmotor-kiadást GitHubról, ellenőrzi a SHA256-ot,
+lecseréli a Browser mappát, a Profile és Extensions mappa marad.
+A régi Browser mappa mentésként megmarad (Browser-regi-...).
+
+Tudnivalók:
+- A telepítő és a VillamKiwi.exe nincs aláírva, ezért a Windows
+  SmartScreen figyelmeztethet: "További információ" ->
+  "Futtatás mindenképpen".
+- A téma, az újlap és a Bitwarden bővítményként töltődik be,
+  ezért a böngésző fejlesztői módra vonatkozó figyelmeztetést
+  mutathat.
+- A böngésző beépített automatikus frissítése ki van kapcsolva,
+  hogy a csomag ne keveredjen; frissíteni a Frissites.ps1
+  szkripttel vagy új telepítővel lehet.
+- A csomag Linuxon, azonos verziójú böngészőmotorral lett
+  előkészítve és ellenőrizve; Windowson még nem volt tesztelve.
+- Technikai megjegyzés: a böngészőmotor a nyílt forrású Helium
+  (imputnet) Chromium-alapja; a felület Villám Kiwi néven fut,
+  a szerzői jogi attribúció az eredeti projektet nevezi meg.
+
+Saját belső címek: villam://
+-----------------------------
+A belső oldalak címe saját: villam://settings,
+villam://version, villam://extensions, villam://history,
+villam://downloads, villam://newtab. A régi chrome:// címek
+továbbra is működnek, és villam://-ra alakulnak.
+FONTOS: ehhez a böngészőmotor magfájlát (chrome.dll)
+módosítani kellett, ezért annak digitális aláírása érvénytelen.
+A Windows SmartScreen/Defender emiatt erősebben
+figyelmeztethet, akár blokkolhat is. A védett videók
+(Widevine DRM) ellenőrzése is elromolhat.
+Frissítéskor a Frissites.ps1 újra alkalmazza a módosítást;
+ha nem sikerül, visszaállítja a régi Browser mappát.

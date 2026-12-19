@@ -1,0 +1,43 @@
+VILLÁM KIWI PC — ÖSSZEÁLLÍTÁS / MI HOL VAN
+==========================================
+
+Ez a repó két részből áll, egy helyen:
+
+1. A böngésző alapjának forrása (a repó gyökere)
+   - Ez az imputnet/helium-windows projekt forkja: a Helium böngésző
+     Windows-építésének forrása (build szkriptek, csomagolás).
+   - A motorjavítások (Chromium-patchek) az imputnet/helium-chromium
+     projektben vannak, amit ez a repó submodule-ként hivatkozik.
+     A submodule tartalma nem másolódik be ide, a hivatkozás mutat rá.
+   - Maga a Chromium motor forrása upstream (több gigabájt), ezért
+     nincs bemásolva ebbe a repóba sem.
+
+2. A Villám Kiwi módosítások (villam-kiwi/ mappa)
+   - villam-kiwi/src/launcher.go        — indító (Go, Windows), gaming mód
+   - villam-kiwi/src/installer.nsi      — telepítő (NSIS, magyar felület)
+   - villam-kiwi/src/rebrand.py         — Helium -> Villám Kiwi átnevezés
+   - villam-kiwi/src/villam_scheme.py   — villam:// belső címek
+   - villam-kiwi/src/build_package.py   — csomag-összeállítás
+   - villam-kiwi/src/generate_profile.js— profil alapbeállítások
+   - villam-kiwi/src/Frissites.ps1      — frissítő szkript
+   - villam-kiwi/src/ntp.html           — modern újlap
+   - villam-kiwi/Extensions/            — saját téma + újlap bővítmény
+   - villam-kiwi/README.md              — részletes leírás, verziók
+   - villam-kiwi/FORRASKOD-OLVASD-EL.txt— fájlonkénti magyarázat
+
+Hogyan áll össze a kész böngésző:
+   Helium Windows build (ez a repó gyökere + helium-chromium submodule)
+   -> kész böngészőfájlok
+   -> villam-kiwi/ módosítások rájuk alkalmazva (átnevezés, villam://,
+      indító, telepítő, profil, bővítmények)
+   -> Villám Kiwi PC telepítő / portable csomag
+
+Megjegyzések:
+- A villam-kiwi/src/generate_profile.js DNS-címe helyőrző
+  (YOUR-DNS-HOSTNAME.example): építéskor a saját DNS-over-HTTPS
+  címedet írd be helyette. Valódi DNS-cím, profil, jelszó és
+  szűrőmentés szándékosan nincs a repóban.
+- Az ikonfájlok (.png/.ico) binárisok, ebben a feltöltésben nem
+  szerepelnek.
+- Csak a Villám Kiwi módosítások külön repója:
+  https://github.com/Sz4by/villam-kiwi-pc

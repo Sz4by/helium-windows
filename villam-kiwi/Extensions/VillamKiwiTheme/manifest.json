@@ -1,0 +1,116 @@
+{
+ "manifest_version": 3,
+ "name": "Vill\u00e1m Kiwi Monochrome",
+ "version": "1.1",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxrqHBlUFxN1alFCPBzdtWBK25oItT2+zYPm5387KDctujxKNIBGmKlmeJjgNIkkn/i9iQGCNC9K4r6EWwY3GwmfXrD8/MqwrDcJQAG9X+WZIpLOUp7DktbC77uD+zNoMAsUqYAtyvmgIkr2amKJj3Ofg12HpCtKGjuR/O6O5d/hGrHXrce7pksXMVn9vi2P2+WL8rH9lZHx44SJgRqDUcO8vIJOUUiWnI2FDWQS3qsZsel+e8wqKGpcsmCxyYiOYc+qQsgGH7AfNpb6fHMI3ToIw8nqxrNCq41lG1jl+S41f2HfWHWpcrke+wRSjYyqdeFJgr5Bt6RkEZg+1w/XtHQIDAQAB",
+ "theme": {
+  "images": {
+   "theme_ntp_background": "images/ntp.png"
+  },
+  "colors": {
+   "frame": [
+    12,
+    12,
+    12
+   ],
+   "frame_inactive": [
+    20,
+    20,
+    20
+   ],
+   "frame_incognito": [
+    5,
+    5,
+    5
+   ],
+   "frame_incognito_inactive": [
+    12,
+    12,
+    12
+   ],
+   "toolbar": [
+    18,
+    18,
+    18
+   ],
+   "tab_text": [
+    255,
+    255,
+    255
+   ],
+   "tab_background_text": [
+    170,
+    170,
+    170
+   ],
+   "tab_background_text_inactive": [
+    120,
+    120,
+    120
+   ],
+   "bookmark_text": [
+    255,
+    255,
+    255
+   ],
+   "ntp_background": [
+    10,
+    10,
+    10
+   ],
+   "ntp_text": [
+    255,
+    255,
+    255
+   ],
+   "ntp_link": [
+    255,
+    255,
+    255
+   ],
+   "ntp_header": [
+    20,
+    20,
+    20
+   ],
+   "button_background": [
+    36,
+    36,
+    36
+   ],
+   "toolbar_button_icon": [
+    255,
+    255,
+    255
+   ],
+   "toolbar_text": [
+    255,
+    255,
+    255
+   ],
+   "omnibox_background": [
+    34,
+    34,
+    34
+   ],
+   "omnibox_text": [
+    255,
+    255,
+    255
+   ]
+  },
+  "tints": {
+   "buttons": [
+    0,
+    0,
+    1.0
+   ]
+  },
+  "properties": {
+   "ntp_background_alignment": "bottom"
+  }
+ },
+ "icons": {
+  "128": "images/icon128.png"
+ }
+}
