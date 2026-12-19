@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unsafe"
 )
 
 // Gaming mode (VillamKiwi-Gaming.exe or --gaming):
@@ -43,6 +45,107 @@ func applyGamingPrefs(profile string) {
 	}
 	tmp := path + ".tmp"
 	if os.WriteFile(tmp, out, 0644) == nil {
+		_ = os.Rename(tmp, path)
+	}
+}
+
+// windowsAppsDark reports whether Windows itself is in dark mode
+// (HKCU\...\Themes\Personalize, AppsUseLightTheme=0). Only used when the
+// browser appearance is set to follow the system.
+func windowsAppsDark() bool {
+	advapi32 := syscall.NewLazyDLL("advapi32.dll")
+	regOpen := advapi32.NewProc("RegOpenKeyExW")
+	regQuery := advapi32.NewProc("RegQueryValueExW")
+	regClose := advapi32.NewProc("RegCloseKey")
+	const hkeyCurrentUser = uintptr(0x80000001)
+	const keyRead = 0x20019
+	subkey, err := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
+	if err != nil {
+		return true
+	}
+	var key uintptr
+	r, _, _ := regOpen.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subkey)), 0, keyRead, uintptr(unsafe.Pointer(&key)))
+	if r != 0 {
+		return true
+	}
+	defer regClose.Call(key)
+	name, err := syscall.UTF16PtrFromString("AppsUseLightTheme")
+	if err != nil {
+		return true
+	}
+	var value uint32
+	size := uint32(4)
+	r, _, _ = regQuery.Call(key, uintptr(unsafe.Pointer(name)), 0, 0,
+		uintptr(unsafe.Pointer(&value)), uintptr(unsafe.Pointer(&size)))
+	if r != 0 {
+		return true
+	}
+	return value == 0
+}
+
+// syncWebpageDarkMode makes web pages follow the browser appearance:
+// in dark mode Chromium's own auto-dark rendering darkens light-only
+// sites too (webkit.webprefs.force_dark_mode_enabled), in light mode
+// pages stay in their original light form. The appearance lives in
+// browser.theme.color_scheme2 (0=system, 1=light, 2=dark); profiles
+// from older packages have no value stored, and Villám Kiwi's default
+// appearance is dark, so a missing value is seeded as dark. Switching
+// appearance inside the browser takes effect on the pages after the
+// browser is fully closed and reopened, because the launcher syncs
+// the page-darkening switch before start.
+func syncWebpageDarkMode(profile string) {
+	path := filepath.Join(profile, "Default", "Preferences")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber() // keep large integers in Preferences exact
+	var root map[string]interface{}
+	if dec.Decode(&root) != nil {
+		return
+	}
+	getMap := func(parent map[string]interface{}, key string) map[string]interface{} {
+		m, _ := parent[key].(map[string]interface{})
+		if m == nil {
+			m = map[string]interface{}{}
+			parent[key] = m
+		}
+		return m
+	}
+	theme := getMap(getMap(root, "browser"), "theme")
+	scheme, hasScheme := theme["color_scheme2"].(json.Number)
+	dark := true
+	changed := false
+	if !hasScheme {
+		// Older package: appearance was never stored. Seed dark,
+		// which is Villám Kiwi's default look.
+		theme["color_scheme2"] = json.Number("2")
+		changed = true
+	} else {
+		switch scheme.String() {
+		case "1": // light
+			dark = false
+		case "0": // follow Windows
+			dark = windowsAppsDark()
+		default: // 2 = dark
+			dark = true
+		}
+	}
+	webprefs := getMap(getMap(root, "webkit"), "webprefs")
+	if current, ok := webprefs["force_dark_mode_enabled"].(bool); !ok || current != dark {
+		webprefs["force_dark_mode_enabled"] = dark
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	out, err := json.Marshal(root)
+	if err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, out, 0600) == nil {
 		_ = os.Rename(tmp, path)
 	}
 }
@@ -92,6 +195,7 @@ func main() {
 	if strings.Contains(strings.ToLower(filepath.Base(exe)), "adguard") {
 		exts = append(exts, filepath.Join(root, "Extensions", "AdGuard"))
 	}
+	syncWebpageDarkMode(profile)
 	if gaming {
 		applyGamingPrefs(profile)
 		// No autoplay media eating CPU/data next to a game; click plays.

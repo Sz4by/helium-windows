@@ -32,6 +32,14 @@ Mi van benne?
 - Modern fekete-fehér Villám Kiwi kinézet, sötét mód,
   modern saját újlap oldal Google keresővel és
   gyorsindító csempékkel (Szaby, YouTube, NetMozi)
+- A weboldalak is sötétednek sötét módban: amelyik oldalnak
+  van saját sötét kinézete, az azt használja, a csak világos
+  oldalakat (pl. NetMozi) a böngésző sötétíti el, a képek
+  eredeti színben maradnak. Ha a Beállítások -> Megjelenés
+  menüben világos módra váltasz, zárd be teljesen a
+  böngészőt és nyisd meg újra: utána az oldalak is
+  világosak lesznek, eredeti kinézetükben. Ugyanígy
+  sötétre vissza is újraindítás után váltanak az oldalak.
 - Classic elrendezés: fülek felül, alatta a címsáv, lekerekített
   keret kikapcsolva
 - Saját DNS (DoH) beállítva
