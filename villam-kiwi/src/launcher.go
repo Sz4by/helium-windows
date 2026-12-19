@@ -11,7 +11,7 @@ import (
 	"unsafe"
 )
 
-// Gaming mode (VillamKiwi-Gaming.exe or --gaming):
+// Gaming mode (Vanta-Gaming.exe or --gaming):
 //   - merges aggressive Memory Saver prefs into Profile\Local State before
 //     launch (works on upgrades too, existing profile is not overwritten),
 //   - starts the browser process with BELOW_NORMAL priority class so a
@@ -97,7 +97,7 @@ func windowsAppsDark() bool {
 // sites too (webkit.webprefs.force_dark_mode_enabled), in light mode
 // pages stay in their original light form. The appearance lives in
 // browser.theme.color_scheme2 (0=system, 1=light, 2=dark); profiles
-// from older packages have no value stored, and Villám Kiwi's default
+// from older packages have no value stored, and VANTA's default
 // appearance is dark, so a missing value is seeded as dark. Switching
 // appearance inside the browser takes effect on the pages after the
 // browser is fully closed and reopened, because the launcher syncs
@@ -128,7 +128,7 @@ func syncWebpageDarkMode(profile string) {
 	changed := false
 	if !hasScheme {
 		// Older package: appearance was never stored. Seed dark,
-		// which is Villám Kiwi's default look.
+		// which is VANTA's default look.
 		theme["color_scheme2"] = json.Number("2")
 		changed = true
 	} else {
@@ -145,6 +145,25 @@ func syncWebpageDarkMode(profile string) {
 	if current, ok := webprefs["force_dark_mode_enabled"].(bool); !ok || current != dark {
 		webprefs["force_dark_mode_enabled"] = dark
 		changed = true
+	}
+	// Popup allowance for the NetMozi/Megnezed link pages: their
+	// "Lejátszás" buttons open the player hosts (voe.sx, mxdrop.click)
+	// in a new tab/window, which Chromium's popup blocker otherwise
+	// swallows silently. Scoped to these origins only; popups stay
+	// blocked everywhere else. Synced here so migrated profiles get
+	// it too, written only when something actually changes.
+	popups := getMap(getMap(getMap(getMap(root, "profile"),
+		"content_settings"), "exceptions"), "popups")
+	for _, origin := range []string{
+		"https://mindjart.megnezed.com,*",
+		"https://netmozi.com,*",
+		"https://www.netmozi.com,*",
+	} {
+		entry, _ := popups[origin].(map[string]interface{})
+		if entry == nil || entry["setting"] != json.Number("1") {
+			popups[origin] = map[string]interface{}{"setting": json.Number("1")}
+			changed = true
+		}
 	}
 	if !changed {
 		return
@@ -180,7 +199,7 @@ func main() {
 		return
 	}
 	root := filepath.Dir(exe)
-	browser := filepath.Join(root, "Browser", "VillamKiwiBrowser.exe")
+	browser := filepath.Join(root, "Browser", "VantaBrowser.exe")
 	profile := filepath.Join(root, "Profile")
 	// uBlock Origin is embedded in the browser engine; theme + new tab load
 	// here. Bitwarden is deliberately NOT loaded by default: measured on
@@ -192,8 +211,8 @@ func main() {
 	// closed before switching, otherwise the running process keeps the
 	// extension set it started with.
 	exts := []string{
-		filepath.Join(root, "Extensions", "VillamKiwiTheme"),
-		filepath.Join(root, "Extensions", "VillamKiwiNTP"),
+		filepath.Join(root, "Extensions", "VantaTheme"),
+		filepath.Join(root, "Extensions", "VantaNTP"),
 	}
 	exeName := strings.ToLower(filepath.Base(exe))
 	gaming := strings.Contains(exeName, "gaming")

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 import json, os, shutil, zipfile
 
-ROOT = os.path.expanduser('workspace/projects/villam-kiwi-pc-helium')
-BRAVE = os.path.expanduser('workspace/projects/villam-kiwi-pc')
-STAGE = os.path.join(ROOT, 'build', 'VillamKiwi-PC-Helium')
-BACKUP = os.path.expanduser('workspace/projects/kiwi-mouse/backup/adblock-szabalyok-2026-12-11')
-NETMOZI = os.path.expanduser('workspace/proactivity/netmozi-ublock-szabalyok.txt')
+ROOT = os.path.expanduser('~/workspace/projects/villam-kiwi-pc-helium')
+BRAVE = os.path.expanduser('~/workspace/projects/villam-kiwi-pc')
+STAGE = os.path.join(ROOT, 'build', 'VANTA-PC')
+BACKUP = os.path.expanduser('~/workspace/projects/kiwi-mouse/backup/adblock-szabalyok-2026-12-11')
+NETMOZI = os.path.expanduser('~/workspace/proactivity/netmozi-ublock-szabalyok.txt')
 
 if os.path.exists(STAGE):
     shutil.rmtree(STAGE)
@@ -30,25 +30,26 @@ if os.path.isdir(hyph):
 # monochrome theme, custom NTP. uBlock Origin is embedded in Helium, no folder needed.
 ext_root = os.path.join(STAGE, 'Extensions')
 os.makedirs(ext_root)
-for name in ('AdGuard', 'VillamKiwiTheme', 'VillamKiwiNTP'):
+for name, dest in (('AdGuard','AdGuard'), ('VillamKiwiTheme','VantaTheme'), ('VillamKiwiNTP','VantaNTP')):
     shutil.copytree(os.path.join(BRAVE, 'build', 'VillamKiwi-PC', 'Extensions', name),
-                    os.path.join(ext_root, name))
+                    os.path.join(ext_root, dest))
 # NTP: modern monochrome design, Google search (src/ntp.html)
 shutil.copy(os.path.join(ROOT, 'src', 'ntp.html'),
-            os.path.join(ext_root, 'VillamKiwiNTP', 'ntp.html'))
+            os.path.join(ext_root, 'VantaNTP', 'ntp.html'))
 # Theme polish (same key/ID, monochrome)
-theme_manifest = os.path.join(ext_root, 'VillamKiwiTheme', 'manifest.json')
+theme_manifest = os.path.join(ext_root, 'VantaTheme', 'manifest.json')
 tm = json.load(open(theme_manifest))
 tm['theme']['colors'].update({'toolbar': [18,18,18], 'omnibox_background': [34,34,34],
     'button_background': [36,36,36], 'frame': [12,12,12], 'frame_inactive': [20,20,20]})
 tm['version'] = '1.1'
 json.dump(tm, open(theme_manifest, 'w'), indent=1)
-cached = os.path.join(ext_root, 'VillamKiwiTheme', 'Cached Theme.pak')
+cached = os.path.join(ext_root, 'VantaTheme', 'Cached Theme.pak')
 if os.path.exists(cached):
     os.remove(cached)
 
-shutil.copy(os.path.join(BRAVE, 'build', 'VillamKiwi-PC', 'VillamKiwi.ico'), os.path.join(STAGE, 'VillamKiwi.ico'))
-shutil.copy(os.path.join(BRAVE, 'build', 'VillamKiwi-PC', 'VillamKiwi.png'), os.path.join(STAGE, 'VillamKiwi.png'))
+# VANTA icon is generated separately (black rounded square, white V + lightning)
+shutil.copy(os.path.join(ROOT, 'src', 'Vanta.ico'), os.path.join(STAGE, 'Vanta.ico'))
+shutil.copy(os.path.join(ROOT, 'src', 'Vanta.png'), os.path.join(STAGE, 'Vanta.png'))
 
 # Filters folder (importable copies)
 sz = os.path.join(STAGE, 'Szurok')

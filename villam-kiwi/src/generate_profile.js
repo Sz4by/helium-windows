@@ -4,7 +4,7 @@ const path = require('path');
 
 const ROOT = path.join(process.env.HOME, 'workspace/projects/villam-kiwi-pc-helium');
 const BRAVE = path.join(process.env.HOME, 'workspace/projects/villam-kiwi-pc');
-const STAGE = path.join(ROOT, 'build/VillamKiwi-PC-Helium');
+const STAGE = path.join(ROOT, 'build/VANTA-PC');
 const PROFILE = path.join(STAGE, 'Profile');
 const EXT = path.join(STAGE, 'Extensions');
 const BIN = path.join(ROOT, 'build/helium-0.23.4.1-x86_64_linux/helium');
@@ -37,7 +37,15 @@ const prefs = {
   show_home_button: true,
   intl: { accept_languages: 'hu,en-US,en', selected_languages: 'hu,en-US,en' },
   ntp: { shortcuts_visible: false },
-  profile: { name: 'Villám Kiwi' },
+  profile: { name: 'VANTA',
+    // NetMozi/Megnezed "Lejátszás" opens player hosts in a new tab;
+    // allow popups from these origins only (launcher re-syncs this).
+    content_settings: { exceptions: { popups: {
+      'https://mindjart.megnezed.com,*': { setting: 1 },
+      'https://netmozi.com,*': { setting: 1 },
+      'https://www.netmozi.com,*': { setting: 1 },
+    } } },
+  },
   session: { restore_on_startup: 5 },
   bookmark_bar: { show_on_all_tabs: true },
   default_search_provider_data: { template_url_data: {
@@ -67,10 +75,19 @@ async function main() {
   if (!backup.userFilters.includes('NetMozi (PC)')) {
     backup.userFilters = backup.userFilters.trimEnd() + '\n\n! === NetMozi (PC) ===\n' + netmozi.trim() + '\n';
   }
+  // The own-filter popup lock (||voe.sx^$popup, ||mxdrop.click^$popup)
+  // swallows NetMozi/Megnezed "Lejátszás" clicks; scope an exception
+  // to those two origins only. Ad filtering on the player sites stays.
+  if (!backup.userFilters.includes('@@||voe.sx^$popup')) {
+    backup.userFilters = backup.userFilters.trimEnd() +
+      '\n\n! === NetMozi lejatszas popup-kivetelek ===\n' +
+      '@@||voe.sx^$popup,popunder,domain=mindjart.megnezed.com|netmozi.com\n' +
+      '@@||mxdrop.click^$popup,popunder,domain=mindjart.megnezed.com|netmozi.com\n';
+  }
   const p = spawn(BIN, [
     '--headless=new', '--no-sandbox', '--disable-gpu',
     '--user-data-dir=' + PROFILE,
-    '--load-extension=' + [path.join(EXT, 'VillamKiwiTheme'), path.join(EXT, 'VillamKiwiNTP')].join(','),
+    '--load-extension=' + [path.join(EXT, 'VantaTheme'), path.join(EXT, 'VantaNTP')].join(','),
     '--lang=hu', '--no-first-run', '--no-default-browser-check',
     '--remote-debugging-port=' + PORT, '--remote-allow-origins=*',
     'about:blank',

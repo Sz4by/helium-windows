@@ -2,7 +2,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(process.env.HOME, 'workspace/projects/villam-kiwi-pc-helium');
-const STAGE = path.join(ROOT, 'build/VillamKiwi-PC-Helium');
+const STAGE = path.join(ROOT, 'build/VANTA-PC');
 const PROFILE = '/tmp/vk-bw-test-profile';
 const EXT = path.join(STAGE, 'Extensions');
 const BIN = path.join(ROOT, 'build/helium-0.23.4.1-x86_64_linux/helium');
@@ -14,7 +14,7 @@ async function main() {
   const p = spawn(BIN, [
     '--headless=new', '--no-sandbox', '--disable-gpu',
     '--user-data-dir=' + PROFILE,
-    '--load-extension=' + ['VillamKiwiTheme','VillamKiwiNTP','Bitwarden'].map(n => path.join(EXT, n)).join(','),
+    '--load-extension=' + ['VantaTheme','VantaNTP','Bitwarden'].map(n => path.join(EXT, n)).join(','),
     '--lang=hu', '--no-first-run', '--no-default-browser-check',
     '--remote-debugging-port=' + PORT, '--remote-allow-origins=*',
     'about:blank',

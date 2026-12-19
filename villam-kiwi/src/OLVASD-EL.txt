@@ -1,24 +1,28 @@
-Villám Kiwi PC - Windows x64
+VANTA PC - Windows x64
 ==========================================
 
 Kétféleképpen használható:
-1. Telepítővel (ajánlott): VillamKiwi-Setup.exe
+1. Telepítővel (ajánlott): VANTA-Setup.exe
    Úgy települ, mint a Chrome: nem kér rendszergazdai jogot,
-   a %LOCALAPPDATA%\VillamKiwi mappába kerül, parancsikont tesz
+   a %LOCALAPPDATA%\VANTA mappába kerül, parancsikont tesz
    az Asztalra és a Start menübe, és a Windows Alkalmazások
    listájából eltávolítható.
+   Ha korábban Villám Kiwi néven volt telepítve, a telepítő
+   átmásolja a régi profilodat (beállítások, szűrők,
+   bejelentkezések megmaradnak), és a régi parancsikonokat
+   eltávolítja.
    Újratelepítéskor/frissítéskor a Profile mappa (beállítások,
    könyvjelzők, szűrők, bejelentkezések) NEM íródik felül.
    Eltávolításkor a programfájlok törlődnek, de a Profile mappa
    megmarad, hogy ne vesszenek el az adataid. Ha teljesen
-   törölni akarod, a %LOCALAPPDATA%\VillamKiwi mappát kézzel
+   törölni akarod, a %LOCALAPPDATA%\VANTA mappát kézzel
    töröld az eltávolítás után.
 2. Portable módon: csomagold ki a zipet egy mappába, és indítsd
-   a VillamKiwi.exe-t. A profil a Profile mappában marad, így
+   a Vanta.exe-t. A profil a Profile mappában marad, így
    pendrive-ról is vihető.
 
 Mi van benne?
-- Villám Kiwi böngésző 0.23.4.1, Chromium 159.0.8154.112 motorral
+- VANTA böngésző 0.23.4.1, Chromium 159.0.8154.112 motorral
   (Google-szolgáltatások nélküli Chromium alap, béta állapotú)
 - Teljes uBlock Origin 1.77.4 beépítve és bekapcsolva (nem Lite),
   a 27 szűrőlistáddal (magyar HUN-0 listával) és saját
@@ -27,14 +31,14 @@ Mi van benne?
   gyors indulásért alapból NEM töltődik be (mérés szerint kb.
   0,4 másodperc indulást és kb. 200 MB RAM-ot visz el).
   Bekapcsolás: "Bitwarden bekapcsolasa.exe" indítása, vagy
-  telepítés után Start menü -> Villám Kiwi -> "Villám Kiwi
+  telepítés után Start menü -> VANTA -> "VANTA
   Jelszóval". Váltás előtt zárd be teljesen a böngészőt.
   (Lásd lent: jelszó-szinkron és automatikus kitöltés.)
 - AdGuard 5.6.3.12 jelen van, de alapból NEM töltődik be.
   Bekapcsolás: "AdGuard bekapcsolasa.exe" indítása.
   (Első AdGuard-indításkor megnyílik az AdGuard üdvözlő oldala.)
   A beállítás-mentésed a Szurok mappában importálható.
-- Modern fekete-fehér Villám Kiwi kinézet, sötét mód,
+- Modern fekete-fehér VANTA kinézet, sötét mód,
   modern saját újlap oldal Google keresővel és
   gyorsindító csempékkel (Szaby, YouTube, NetMozi)
 - A weboldalak is sötétednek sötét módban: amelyik oldalnak
@@ -52,7 +56,7 @@ Mi van benne?
 
 Jelszó-szinkron és automatikus kitöltés (Bitwarden)
 ----------------------------------------------------
-A Villám Kiwiban szándékosan NINCS Google-bejelentkezés és Google
+A VANTÁban szándékosan NINCS Google-bejelentkezés és Google
 szinkron, ezért a Chrome-ban mentett jelszavaid nem jönnek át
 maguktól. Ezt a Bitwarden pótolja: ingyenes fiókkal a
 jelszavaid minden eszközödön szinkronizálódnak, és bejelentkezés
@@ -86,7 +90,7 @@ Megjegyzés: csak a jelszavak szinkronizálódnak. A könyvjelzők
 Gaming mód (kevés RAM, gyors aktív fül)
 ---------------------------------------
 Ha PC játék mellett fut a böngésző, indítsd a
-"VillamKiwi-Gaming.exe"-t (telepítés után "Villám Kiwi Gaming"
+"Vanta-Gaming.exe"-t (telepítés után "VANTA Gaming"
 parancsikon az Asztalon és a Start menüben):
 - A böngésző alacsonyabb CPU-prioritást kap, így a játéké az
   elsőbbség; az aktív fül így is használható marad.
@@ -143,7 +147,7 @@ lecseréli a Browser mappát, a Profile és Extensions mappa marad.
 A régi Browser mappa mentésként megmarad (Browser-regi-...).
 
 Tudnivalók:
-- A telepítő és a VillamKiwi.exe nincs aláírva, ezért a Windows
+- A telepítő és a Vanta.exe nincs aláírva, ezért a Windows
   SmartScreen figyelmeztethet: "További információ" ->
   "Futtatás mindenképpen".
 - A téma, az újlap és a Bitwarden bővítményként töltődik be,
@@ -155,11 +159,13 @@ Tudnivalók:
 - A csomag Linuxon, azonos verziójú böngészőmotorral lett
   előkészítve és ellenőrizve; Windowson még nem volt tesztelve.
 - Technikai megjegyzés: a böngészőmotor a nyílt forrású Helium
-  (imputnet) Chromium-alapja; a felület Villám Kiwi néven fut,
+  (imputnet) Chromium-alapja; a felület VANTA néven fut,
   a szerzői jogi attribúció az eredeti projektet nevezi meg.
 
 Saját belső címek: villam://
 -----------------------------
+(A belső cím villam:// maradt: a vanta:// séma a motor
+korlátja miatt nem működik megbízhatóan, tesztelve.)
 A belső oldalak címe saját: villam://settings,
 villam://version, villam://extensions, villam://history,
 villam://downloads, villam://newtab. A régi chrome:// címek
@@ -171,3 +177,23 @@ figyelmeztethet, akár blokkolhat is. A védett videók
 (Widevine DRM) ellenőrzése is elromolhat.
 Frissítéskor a Frissites.ps1 újra alkalmazza a módosítást;
 ha nem sikerül, visszaállítja a régi Browser mappát.
+
+NetMozi / Megnezed lejátszás
+-----------------------------
+A film-link oldalon a "Lejátszás" gomb új lapon nyitja a
+lejátszó oldalt. Ehhez a VANTA engedélyezi a felugró
+ablakokat a mindjart.megnezed.com és netmozi.com
+oldalakról (máshol továbbra is tiltva vannak), a
+telepítő/indító ezt a meglévő profilodba is beállítja.
+
+Ha a voe.sx vagy mxdrop.click lejátszás még így sem nyílik
+meg, a saját uBlock szűrőidben lévő popup-tiltás nyeli el.
+Ilyenkor az uBlock Origin -> Saját szűrők végére másold be
+ezt a két sort, és kattints az "Alkalmazás" gombra:
+
+@@||voe.sx^$popup,popunder,domain=mindjart.megnezed.com|netmozi.com
+@@||mxdrop.click^$popup,popunder,domain=mindjart.megnezed.com|netmozi.com
+
+Ez csak a felugró ablak tiltását oldja fel erről a két
+oldalról; a reklámszűrés a lejátszó oldalakon megmarad.
+A szabályok a Szurok mappa fájljaiban is benne vannak.

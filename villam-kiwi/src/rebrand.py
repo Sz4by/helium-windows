@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Rebrand staged Villám Kiwi PC package: Helium -> Villám Kiwi in UI strings.
+"""Rebrand staged VANTA PC package: Helium/Villám Kiwi -> VANTA in UI strings.
 
 - Patches locale .pak files (Chromium pak v5): user-visible "Helium" strings
-  become "Villám Kiwi". helium:// URLs (functional) and the upstream
+  become "VANTA". helium:// URLs (functional) and the upstream
   copyright/authors attribution are kept.
-- Renames Browser/chrome.exe -> VillamKiwiBrowser.exe (+ .sig alongside) and
-  helium_update_helper.exe -> VillamKiwiUpdateHelper.exe.
+- Renames Browser/chrome.exe -> VantaBrowser.exe (+ .sig alongside) and
+  helium_update_helper.exe -> VantaUpdateHelper.exe.
 - Signed PE binaries (chrome.dll etc.) are NOT byte-patched: that would
   invalidate their Authenticode signature. Their version-info metadata
   therefore still names the upstream authors (file Properties only).
 """
 import os, struct, sys
 
-ROOT = os.path.expanduser('workspace/projects/villam-kiwi-pc-helium')
-STAGE = os.path.join(ROOT, 'build', 'VillamKiwi-PC-Helium')
+ROOT = os.path.expanduser('~/workspace/projects/villam-kiwi-pc-helium')
+STAGE = os.path.join(ROOT, 'build', 'VANTA-PC')
 BROWSER = os.path.join(STAGE, 'Browser')
 
 def parse_pak(data):
@@ -54,8 +54,10 @@ def build_pak(enc, resources, aliases):
 def rebrand_string(s):
     if 'Helium Authors' in s or 'Helium szerzői' in s:
         return s  # upstream copyright attribution stays
-    s = s.replace('Heliumot', 'Villám Kiwit')
-    s = s.replace('Helium', 'Villám Kiwi')
+    s = s.replace('Villám Kiwit', 'VANTÁt')
+    s = s.replace('Villám Kiwi', 'VANTA')
+    s = s.replace('Heliumot', 'VANTÁt')
+    s = s.replace('Helium', 'VANTA')
     return s
 
 def patch_pak(path):
@@ -64,7 +66,7 @@ def patch_pak(path):
     assert build_pak(enc, resources, aliases) == data, f'roundtrip failed {path}'
     changed = 0
     for rid, raw in list(resources.items()):
-        if b'Helium' not in raw:
+        if b'Helium' not in raw and 'Villám Kiwi'.encode() not in raw:
             continue
         try:
             s = raw.decode('utf-8')
@@ -96,7 +98,10 @@ if __name__ == '__main__':
     for f in sorted(os.listdir(loc)):
         if f.endswith('.pak'):
             total += patch_pak(os.path.join(loc, f))
-    rename('chrome.exe', 'VillamKiwiBrowser.exe')
-    rename('chrome.exe.sig', 'VillamKiwiBrowser.exe.sig')
-    rename('helium_update_helper.exe', 'VillamKiwiUpdateHelper.exe')
+    rename('VillamKiwiBrowser.exe', 'VantaBrowser.exe')
+    rename('VillamKiwiBrowser.exe.sig', 'VantaBrowser.exe.sig')
+    rename('VillamKiwiUpdateHelper.exe', 'VantaUpdateHelper.exe')
+    rename('chrome.exe', 'VantaBrowser.exe')
+    rename('chrome.exe.sig', 'VantaBrowser.exe.sig')
+    rename('helium_update_helper.exe', 'VantaUpdateHelper.exe')
     print('total strings rebranded:', total)

@@ -1,13 +1,13 @@
-# Villam Kiwi PC frissito - legujabb stabil bongeszomotor-kiadas GitHubrol,
-# profil megorzesevel, Villam Kiwi nevvel (exe atnevezes + nyelvi pak csere)
+# VANTA PC frissito - legujabb stabil bongeszomotor-kiadas GitHubrol,
+# profil megorzesevel, VANTA nevvel (exe atnevezes + nyelvi pak csere)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BrowserDir = Join-Path $Root 'Browser'
 
 function Patch-Pak($path) {
-    # Chromium pak v5: user-visible "Helium" strings -> "Villam Kiwi" (accented).
+    # Chromium pak v5: user-visible "Helium" strings -> "VANTA".
     # helium:// URLs and upstream authors/copyright attribution stay.
-    $newName = 'Vill' + [char]0xE1 + 'm Kiwi'
+    $newName = 'VANTA'
     $data = [IO.File]::ReadAllBytes($path)
     $rc = [BitConverter]::ToUInt16($data, 8)
     $ac = [BitConverter]::ToUInt16($data, 10)
@@ -27,7 +27,7 @@ function Patch-Pak($path) {
         $text = $utf8.GetString($raw)
         if ($text.Contains('Helium') -and -not $text.Contains('Helium Authors') -and
             -not $text.Contains('Helium szerz')) {
-            $text = $text.Replace('Heliumot', ($newName.Replace('Kiwi', 'Kiwit')))
+            $text = $text.Replace('Heliumot', 'VANT' + [char]0xC1 + 't')
             $text = $text.Replace('Helium', $newName)
             $raw = $utf8.GetBytes($text)
         }
@@ -157,7 +157,7 @@ function Patch-VillamScheme($browserDir) {
 }
 
 Write-Host 'Legujabb stabil kiadas keresese...'
-$releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/imputnet/helium-windows/releases?per_page=10' -Headers @{ 'User-Agent' = 'VillamKiwi-PC' }
+$releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/imputnet/helium-windows/releases?per_page=10' -Headers @{ 'User-Agent' = 'VANTA-PC' }
 $candidates = $releases | Where-Object { -not $_.prerelease } | Sort-Object { [version]$_.tag_name } -Descending
 if (-not $candidates) { throw 'Nem talaltam stabil kiadast.' }
 $rel = $candidates[0]
@@ -166,13 +166,13 @@ if (-not $asset) { throw "Nincs Windows x64 portable zip a $($rel.tag_name) kiad
 $current = ''
 $verFile = Join-Path $Root 'VERZIO.txt'
 if (Test-Path $verFile) { $current = (Get-Content $verFile -Raw) }
-Write-Host "Elerheto: Villam Kiwi $($rel.tag_name)  ($($asset.name))"
+Write-Host "Elerheto: VANTA $($rel.tag_name)  ($($asset.name))"
 if ($current -match [regex]::Escape($rel.tag_name)) { Write-Host 'Mar a legujabb van fent.'; exit 0 }
-$tmp = Join-Path $env:TEMP ('villamkiwi-' + [guid]::NewGuid().ToString('N'))
+$tmp = Join-Path $env:TEMP ('vanta-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 $zip = Join-Path $tmp $asset.name
 Write-Host 'Letoltes...'
-Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -Headers @{ 'User-Agent' = 'VillamKiwi-PC' }
+Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -Headers @{ 'User-Agent' = 'VANTA-PC' }
 if ($asset.digest -match '^sha256:([0-9a-f]+)$') {
     $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
     if ($hash -ne $Matches[1]) { throw "SHA256 elteres! Vart: $($Matches[1]) Kapott: $hash" }
@@ -189,13 +189,13 @@ Move-Item $inner.FullName $BrowserDir
 # Nyelvek szurese hu/en-re, mint az eredeti csomagban
 Get-ChildItem (Join-Path $BrowserDir 'locales') -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -notmatch '^(hu|en-)' } | Remove-Item -Force
-# Villam Kiwi nev: exe atnevezes + nyelvi feliratok csereje
-Rename-Item (Join-Path $BrowserDir 'chrome.exe') 'VillamKiwiBrowser.exe'
+# VANTA nev: exe atnevezes + nyelvi feliratok csereje
+Rename-Item (Join-Path $BrowserDir 'chrome.exe') 'VantaBrowser.exe'
 if (Test-Path (Join-Path $BrowserDir 'chrome.exe.sig')) {
-    Rename-Item (Join-Path $BrowserDir 'chrome.exe.sig') 'VillamKiwiBrowser.exe.sig'
+    Rename-Item (Join-Path $BrowserDir 'chrome.exe.sig') 'VantaBrowser.exe.sig'
 }
 if (Test-Path (Join-Path $BrowserDir 'helium_update_helper.exe')) {
-    Rename-Item (Join-Path $BrowserDir 'helium_update_helper.exe') 'VillamKiwiUpdateHelper.exe'
+    Rename-Item (Join-Path $BrowserDir 'helium_update_helper.exe') 'VantaUpdateHelper.exe'
 }
 Get-ChildItem (Join-Path $BrowserDir 'locales') -Filter '*.pak' | ForEach-Object { Patch-Pak $_.FullName }
 try {
@@ -208,7 +208,7 @@ try {
     Move-Item $backup $BrowserDir
     throw "Frissites megszakadt, a regi bongeszo visszaallitva. Sikertelen csomag: $failed"
 }
-Set-Content -Path $verFile -Value "Villam Kiwi $($rel.tag_name) - frissitve: $stamp`nRegi Browser mentese: Browser-regi-$stamp (torolheto, ha minden jo)"
+Set-Content -Path $verFile -Value "VANTA $($rel.tag_name) - frissitve: $stamp`nRegi Browser mentese: Browser-regi-$stamp (torolheto, ha minden jo)"
 Remove-Item $tmp -Recurse -Force
-Write-Host "Kesz: Villam Kiwi $($rel.tag_name). A Profile es Extensions mappa valtozatlan maradt."
+Write-Host "Kesz: VANTA $($rel.tag_name). A Profile es Extensions mappa valtozatlan maradt."
 Write-Host "A regi bongeszo mentese: $backup"
