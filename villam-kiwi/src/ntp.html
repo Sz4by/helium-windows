@@ -1,4 +1,14 @@
 <!doctype html><html lang="hu"><head><meta charset="utf-8"><title>Villám Kiwi</title>
+<!-- Preconnect to the tile/search destinations so a click does not wait
+     for DNS + TLS handshake. No page content is downloaded in advance. -->
+<link rel="preconnect" href="https://www.google.com">
+<link rel="preconnect" href="https://www.youtube.com">
+<link rel="preconnect" href="https://netmozi.com">
+<link rel="preconnect" href="https://szaby.pages.dev">
+<link rel="dns-prefetch" href="https://www.google.com">
+<link rel="dns-prefetch" href="https://www.youtube.com">
+<link rel="dns-prefetch" href="https://netmozi.com">
+<link rel="dns-prefetch" href="https://szaby.pages.dev">
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:#fff;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;

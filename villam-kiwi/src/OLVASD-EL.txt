@@ -23,8 +23,13 @@ Mi van benne?
 - Teljes uBlock Origin 1.77.4 beépítve és bekapcsolva (nem Lite),
   a 27 szűrőlistáddal (magyar HUN-0 listával) és saját
   szűrőiddel, NetMozi szabályokkal együtt visszaállítva
-- Bitwarden jelszókezelő bővítmény 2026.11.2 bekapcsolva
-  (lásd lent: jelszó-szinkron és automatikus kitöltés)
+- Bitwarden jelszókezelő bővítmény 2026.11.2 jelen van, de a
+  gyors indulásért alapból NEM töltődik be (mérés szerint kb.
+  0,4 másodperc indulást és kb. 200 MB RAM-ot visz el).
+  Bekapcsolás: "Bitwarden bekapcsolasa.exe" indítása, vagy
+  telepítés után Start menü -> Villám Kiwi -> "Villám Kiwi
+  Jelszóval". Váltás előtt zárd be teljesen a böngészőt.
+  (Lásd lent: jelszó-szinkron és automatikus kitöltés.)
 - AdGuard 5.6.3.12 jelen van, de alapból NEM töltődik be.
   Bekapcsolás: "AdGuard bekapcsolasa.exe" indítása.
   (Első AdGuard-indításkor megnyílik az AdGuard üdvözlő oldala.)
@@ -57,8 +62,9 @@ Beállítás (egyszer kell megcsinálni):
 1. Hozz létre ingyenes fiókot a https://bitwarden.com oldalon.
    A mesterjelszót jól jegyezd meg, azt senki nem tudja
    visszaállítani helyetted.
-2. A Villám Kiwiben kattints a Bitwarden ikonra az eszköztáron,
-   és jelentkezz be a fiókoddal.
+2. Indítsd a "Bitwarden bekapcsolasa.exe"-t (előtte zárd be
+   teljesen a böngészőt), majd kattints a Bitwarden ikonra az
+   eszköztáron, és jelentkezz be a fiókoddal.
 3. Ha a jelszavaid eddig a Chrome-ban voltak:
    a) Chrome-ban: Beállítások -> Automatikus kitöltés ->
       Google Jelszókezelő -> Beállítások -> Jelszavak
@@ -122,6 +128,11 @@ Ami helyben megoldható, az benne van:
   (autoplay csak kattintásra), így nem eszik a CPU-t játék
   mellett; kattintásra ugyanúgy lejátszódnak.
 - Háttérfülek altatása Memory Saverrel (lásd Gaming mód).
+- Gyors indulás: a Bitwarden alapból nem töltődik be (lásd
+  fent), a téma és az újlap mérhetően nem lassít. Az újlap
+  előre felépíti a kapcsolatot a Google, YouTube, NetMozi és
+  Szaby oldalak felé, így kattintásra nem kell DNS-re és
+  kézfogásra várni; oldaltartalmat nem tölt le előre.
 - Asztali nézet alapból PC-n; a videó teljes képernyő/mozi
   mód a böngésző saját funkciója, működik.
 

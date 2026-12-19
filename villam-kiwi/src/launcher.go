@@ -32,7 +32,16 @@ func applyGamingPrefs(profile string) {
 		pt = map[string]interface{}{}
 		root["performance_tuning"] = pt
 	}
-	// MemorySaverModeState kEnabled=2, Aggressiveness kAggressive=2
+	// MemorySaverModeState kEnabled=2, Aggressiveness kAggressive=2.
+	// Only rewrite Local State when something actually changes, so a
+	// normal gaming launch does no disk write before the browser starts.
+	hem, _ := pt["high_efficiency_mode"].(map[string]interface{})
+	hw, _ := root["hardware_acceleration_mode"].(map[string]interface{})
+	if hem != nil && hem["state"] == float64(2) && hem["aggressiveness"] == float64(2) &&
+		hem["time_before_discard_in_minutes"] == float64(5) &&
+		hw != nil && hw["enabled"] == true {
+		return
+	}
 	pt["high_efficiency_mode"] = map[string]interface{}{
 		"state":                          2,
 		"aggressiveness":                 2,
@@ -173,17 +182,30 @@ func main() {
 	root := filepath.Dir(exe)
 	browser := filepath.Join(root, "Browser", "VillamKiwiBrowser.exe")
 	profile := filepath.Join(root, "Profile")
-	// uBlock Origin is embedded in the browser engine; theme + new tab + Bitwarden load here.
+	// uBlock Origin is embedded in the browser engine; theme + new tab load
+	// here. Bitwarden is deliberately NOT loaded by default: measured on
+	// the same engine version it costs roughly 0.4s of startup and about
+	// 200 MB RAM (58 MB extension, 3.5 MB background script + WASM), while
+	// theme + new tab together are within measurement noise. Password
+	// sessions use the separate "Bitwarden bekapcsolasa.exe" launcher (or
+	// --bitwarden), same pattern as AdGuard. The browser must be fully
+	// closed before switching, otherwise the running process keeps the
+	// extension set it started with.
 	exts := []string{
 		filepath.Join(root, "Extensions", "VillamKiwiTheme"),
 		filepath.Join(root, "Extensions", "VillamKiwiNTP"),
-		filepath.Join(root, "Extensions", "Bitwarden"),
 	}
-	gaming := strings.Contains(strings.ToLower(filepath.Base(exe)), "gaming")
+	exeName := strings.ToLower(filepath.Base(exe))
+	gaming := strings.Contains(exeName, "gaming")
+	bitwarden := strings.Contains(exeName, "bitwarden") || strings.Contains(exeName, "jelszo")
 	args := []string{}
 	for _, a := range os.Args[1:] {
 		if a == "--adguard" {
 			exts = append(exts, filepath.Join(root, "Extensions", "AdGuard"))
+			continue
+		}
+		if a == "--bitwarden" {
+			bitwarden = true
 			continue
 		}
 		if a == "--gaming" {
@@ -192,8 +214,11 @@ func main() {
 		}
 		args = append(args, a)
 	}
-	if strings.Contains(strings.ToLower(filepath.Base(exe)), "adguard") {
+	if strings.Contains(exeName, "adguard") {
 		exts = append(exts, filepath.Join(root, "Extensions", "AdGuard"))
+	}
+	if bitwarden {
+		exts = append(exts, filepath.Join(root, "Extensions", "Bitwarden"))
 	}
 	syncWebpageDarkMode(profile)
 	if gaming {
