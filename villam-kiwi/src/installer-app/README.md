@@ -30,3 +30,10 @@ Build: `./build.sh` → `your_files/VANTA-Setup.exe`.
   kiemelő szín; plusz ajánlott (recommended) kereső-policy
   registrybe, mert a Windows a kívülről írt kereső-prefet
   HMAC-tamperként reseteli.
+- Automatikus bezárás (2026-12-20): ha a VANTA ablaka zárva, de a
+  folyamatai háttérben futnak és zárolják a fájlokat (telepítő
+  78%-nál megállt, üzenet nélkül), a telepítő magától bezárja a
+  saját folyamatait az install mappából („Futó VANTA bezárása…”,
+  WM_CLOSE, majd terminate, zárfelszabadulás-várás), és folytatja
+  Ismét nélkül. Más böngészőt/programot nem zár. Hibaállapotban a
+  magyar üzenet panelben, soronként rajzolva mindig látszik.

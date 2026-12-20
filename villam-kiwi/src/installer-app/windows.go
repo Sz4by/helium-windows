@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -262,8 +263,128 @@ func copySelfTo(dest string) error {
 	return out.Close()
 }
 
+// ---------- automatic close of own browser processes ----------
+// The browser window may be closed while VANTA processes stay alive
+// in the background and lock chrome.dll (installer stopped at 78%).
+// The user authorized the installer to close its own processes:
+// graceful WM_CLOSE first, terminate what remains, wait for the file
+// locks to clear, then continue automatically. Only processes from
+// the install / old-install folder are touched (isOwnProcess).
+
+var kernel32dll = kernel32
+
+func listProcesses() []processInfo {
+	const th32csSnapProcess = 0x00000002
+	snap, _, _ := proc(kernel32dll, "CreateToolhelp32Snapshot").Call(th32csSnapProcess, 0)
+	if snap == 0 || snap == ^uintptr(0) {
+		return nil
+	}
+	defer proc(kernel32dll, "CloseHandle").Call(snap)
+	type processEntry struct {
+		size          uint32
+		cntUsage      uint32
+		pid           uint32
+		defaultHeapID uintptr
+		moduleID      uint32
+		cntThreads    uint32
+		parentPID     uint32
+		priClassBase  int32
+		flags         uint32
+		exeFile       [260]uint16
+	}
+	var out []processInfo
+	entry := processEntry{size: uint32(unsafe.Sizeof(processEntry{}))}
+	r, _, _ := proc(kernel32dll, "Process32FirstW").Call(snap, uintptr(unsafe.Pointer(&entry)))
+	for r != 0 {
+		pid := int(entry.pid)
+		if exe := processExePath(pid); exe != "" {
+			out = append(out, processInfo{PID: pid, ExePath: exe})
+		}
+		entry = processEntry{size: uint32(unsafe.Sizeof(processEntry{}))}
+		r, _, _ = proc(kernel32dll, "Process32NextW").Call(snap, uintptr(unsafe.Pointer(&entry)))
+	}
+	return out
+}
+
+func processExePath(pid int) string {
+	const processQueryLimited = 0x1000
+	h, _, _ := proc(kernel32dll, "OpenProcess").Call(processQueryLimited, 0, uintptr(pid))
+	if h == 0 {
+		return ""
+	}
+	defer proc(kernel32dll, "CloseHandle").Call(h)
+	buf := make([]uint16, 1024)
+	size := uint32(len(buf))
+	r, _, _ := proc(kernel32dll, "QueryFullProcessImageNameW").Call(h, 0,
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	if r == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:size])
+}
+
+// closeOwnBrowsers closes VANTA/Villam Kiwi processes from the install
+// folders and waits until their file locks are released.
+func closeOwnBrowsers(p paths, prog progressFn) error {
+	own := selectOwnProcesses(p, listProcesses(), os.Getpid())
+	if len(own) == 0 && runningBrowser(p) == "" {
+		return nil
+	}
+	if prog != nil {
+		prog(1, "Futó VANTA bezárása…")
+	}
+	// Graceful: WM_CLOSE to their top-level windows.
+	pids := map[int]bool{}
+	for _, pr := range own {
+		pids[pr.PID] = true
+	}
+	cb := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
+		var pid uint32
+		proc(user32, "GetWindowThreadProcessId").Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if pids[int(pid)] {
+			proc(user32, "PostMessageW").Call(hwnd, wmClose, 0, 0)
+		}
+		return 1
+	})
+	proc(user32, "EnumWindows").Call(cb, 0)
+	// Wait briefly for graceful exit, then terminate what remains.
+	for i := 0; i < 30; i++ {
+		if len(selectOwnProcesses(p, listProcesses(), os.Getpid())) == 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, pr := range selectOwnProcesses(p, listProcesses(), os.Getpid()) {
+		const processTerminate = 0x0001
+		h, _, _ := proc(kernel32dll, "OpenProcess").Call(processTerminate, 0, uintptr(pr.PID))
+		if h != 0 {
+			proc(kernel32dll, "TerminateProcess").Call(h, 0)
+			proc(kernel32dll, "CloseHandle").Call(h)
+		}
+	}
+	// Wait for processes and file locks to clear (max ~10s).
+	for i := 0; i < 100; i++ {
+		if len(selectOwnProcesses(p, listProcesses(), os.Getpid())) == 0 && runningBrowser(p) == "" {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if runningBrowser(p) != "" {
+		return fmt.Errorf("a VANTA még fut, a fájlok zárolva vannak: %s", runningBrowser(p))
+	}
+	return nil
+}
+
 func doInstall(p paths, prog progressFn) error {
-	if err := installFiles(payloadZip, p, prog); err != nil {
+	// Close background VANTA processes ourselves first; on a locked
+	// file mid-install, close again and retry once automatically.
+	closeOwn := func() error { return closeOwnBrowsers(p, prog) }
+	if err := closeOwn(); err != nil {
+		return err
+	}
+	if err := installWithAutoClose(func() error {
+		return installFiles(payloadZip, p, prog)
+	}, closeOwn); err != nil {
 		return err
 	}
 	if prog != nil {

@@ -158,6 +158,25 @@ func drawText(dc uintptr, text string, r rect, size int, bold bool, color uintpt
 	proc(gdi32, "DeleteObject").Call(f)
 }
 
+// drawTextLine paints one pre-wrapped line, centered, single-line
+// with DT_NOPREFIX. Used for the status/error message: a long
+// word-wrapped block can overflow its rect and paint nothing at all
+// (Ismét+Bezárás with no message at 78%), single lines cannot.
+func drawTextLine(dc uintptr, text string, y int, size int, bold bool, color uintptr) {
+	f := font(size, bold)
+	old, _, _ := proc(gdi32, "SelectObject").Call(dc, f)
+	proc(gdi32, "SetBkMode").Call(dc, 1)
+	proc(gdi32, "SetTextColor").Call(dc, color)
+	type winRect struct{ l, t, r, b int32 }
+	wr := winRect{70, int32(y), winW - 70, int32(y + 26)}
+	const dtCenterSingleNoPrefix = 0x0001 | 0x0020 | 0x0800
+	proc(user32, "DrawTextW").Call(dc, uintptr(unsafe.Pointer(utf16(text))),
+		uintptr(len([]rune(text))), uintptr(unsafe.Pointer(&wr)),
+		uintptr(dtCenterSingleNoPrefix))
+	proc(gdi32, "SelectObject").Call(dc, old)
+	proc(gdi32, "DeleteObject").Call(f)
+}
+
 // makeLogoDC decodes the embedded PNG into a 32bpp DIB for AlphaBlend.
 func (a *app) makeLogoDC() {
 	img, err := decodeLogo(logoPNG)
@@ -258,7 +277,20 @@ func (a *app) paint(dc uintptr) {
 			msg += "\nFigyelem: egy böngésző még fut — zárd be, és a VANTA indítása gombbal indítsd az újat."
 		}
 	}
-	drawText(dc, msg, rect{70, 316, winW - 140, 74}, 16, false, white, true)
+	// Message panel + line-by-line painting: the status/error text
+	// is always visible above the progress bar, in every state.
+	panel := rect{60, 308, winW - 120, 82}
+	border := darkGray
+	if m.State == uiError || m.State == uiRunning {
+		border = rgb(150, 150, 158)
+	}
+	roundRect(dc, panel, 14, rgb(16, 16, 19), border)
+	lines := wrapMessageLines(msg, 64)
+	lineH := 23
+	startY := panel.y + (panel.h-len(lines)*lineH)/2
+	for i, line := range lines {
+		drawTextLine(dc, line, startY+i*lineH, 16, m.State == uiError || m.State == uiRunning, white)
+	}
 
 	// progress bar (hidden on confirm)
 	if m.State != uiConfirmUninstall {
@@ -324,10 +356,11 @@ func (a *app) startWork() {
 			lastPercent, lastStatus, lastPost = percent, status, time.Now()
 			proc(user32, "PostMessageW").Call(a.hwnd, wmAppProg, uintptr(gen), 0)
 		}
-		if !a.uninstall && runningBrowser(a.p) != "" {
-			proc(user32, "PostMessageW").Call(a.hwnd, wmAppRunning, uintptr(gen), 0)
-			return
-		}
+		// No running-browser stop here: doInstall closes the own
+		// background VANTA processes itself ("Futó VANTA
+		// bezárása…") and continues automatically. Only if the
+		// locks still cannot be freed does the error state with
+		// Ismét+Bezárás and a visible message appear.
 		var err error
 		if a.uninstall {
 			err = doUninstall(a.p, prog)
@@ -545,8 +578,8 @@ func main() {
 	if silent {
 		if uninstall {
 			doUninstall(p, nil)
-		} else if runningBrowser(p) == "" {
-			doInstall(p, nil)
+		} else {
+			doInstall(p, nil) // closes own background processes itself
 		}
 		return
 	}

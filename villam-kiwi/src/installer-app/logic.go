@@ -519,19 +519,178 @@ func (m *uiModel) markRunning(gen int) bool {
 	return true
 }
 
+// lockedBrowserMessage is shown when even the automatic close could
+// not free the files.
+const lockedBrowserMessage = "A VANTA még fut. Zárd be teljesen a böngészőt, majd nyomd meg az Ismét gombot."
+
+// isLockedError reports whether an install error is a file lock held
+// by a still-running browser process (window closed, process alive
+// in the background: the user's 78% screenshot case).
+func isLockedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"being used by another process",
+		"sharing violation",
+		"access is denied",
+		"hozzáférés megtagadva",
+		"a fájlt egy másik folyamat használja",
+	} {
+		if strings.Contains(s, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // formatInstallError keeps the message short enough to always fit the
 // window text box; a long raw path error must never overflow into
 // invisibility (the user would see buttons with no explanation).
+// Locked-file errors get the concrete Hungarian instruction instead
+// of the raw Windows path error.
 func formatInstallError(err error) string {
+	if isLockedError(err) {
+		return lockedBrowserMessage
+	}
 	msg := "ismeretlen hiba"
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = strings.TrimSpace(err.Error())
 	}
-	const maxRunes = 180
+	const maxRunes = 150
 	if r := []rune(msg); len(r) > maxRunes {
 		msg = string(r[:maxRunes]) + "…"
 	}
 	return "Hiba történt: " + msg + "\nNyomd meg az Ismét gombot az újrapróbáláshoz."
+}
+
+// wrapMessageLines splits a message into display lines that provably
+// fit the 640px message panel at 16px Segoe UI. The GUI draws these
+// lines one by one (single-line DrawText), never one word-wrapped
+// block: a long multi-line block can overflow its rect and paint
+// nothing, which is how the user got Ismét+Bezárás with no message.
+func wrapMessageLines(msg string, maxRunes int) []string {
+	if maxRunes <= 0 {
+		maxRunes = 64
+	}
+	var lines []string
+	for _, para := range strings.Split(msg, "\n") {
+		words := strings.Fields(para)
+		if len(words) == 0 {
+			continue
+		}
+		line := words[0]
+		for _, w := range words[1:] {
+			if len([]rune(line))+1+len([]rune(w)) > maxRunes {
+				lines = append(lines, line)
+				line = w
+			} else {
+				line += " " + w
+			}
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return []string{"Hiba történt. Nyomd meg az Ismét gombot."}
+	}
+	if len(lines) > 3 {
+		lines = lines[:3]
+		lines[2] = strings.TrimSuffix(lines[2], "…") + "…"
+	}
+	return lines
+}
+
+// messageLines is what the GUI paints, line by line.
+func (m uiModel) messageLines() []string {
+	return wrapMessageLines(m.message(), 64)
+}
+
+// ---------- own-process detection (automatic close) ----------
+// The browser window can be closed while its processes stay alive in
+// the background and lock chrome.dll / the exe (user screenshot:
+// installer stopped at 78% with no visible browser). The installer
+// therefore closes its own processes itself before installing and
+// again on a locked-file error, then continues automatically.
+
+type processInfo struct {
+	PID     int
+	ExePath string
+}
+
+// ownExeNames are the executables the installer may close. Only when
+// they run from the install / old-install folder (see isOwnProcess).
+var ownExeNames = map[string]bool{
+	"vantabrowser.exe":           true,
+	"vanta.exe":                  true,
+	"vanta-gaming.exe":           true,
+	"adguard bekapcsolasa.exe":   true,
+	"bitwarden bekapcsolasa.exe": true,
+	"villamkiwibrowser.exe":      true,
+	"villamkiwi.exe":             true,
+	"villamkiwi-gaming.exe":      true,
+}
+
+func normalizeWinPath(s string) string {
+	s = strings.ReplaceAll(s, "/", `\`)
+	s = strings.TrimSpace(s)
+	for strings.Contains(s, `\\`) {
+		s = strings.ReplaceAll(s, `\\`, `\`)
+	}
+	return strings.ToLower(strings.TrimSuffix(s, `\`))
+}
+
+// isOwnProcess: only processes whose exe lives under the VANTA or old
+// VillamKiwi install folder AND whose name is one of ours. A Chrome /
+// Edge / other program, or a same-named exe elsewhere, is never closed.
+func isOwnProcess(p paths, exePath string) bool {
+	norm := normalizeWinPath(exePath)
+	if norm == "" {
+		return false
+	}
+	base := norm
+	if i := strings.LastIndex(norm, `\`); i >= 0 {
+		base = norm[i+1:]
+	}
+	if !ownExeNames[base] {
+		return false
+	}
+	for _, dir := range []string{p.InstallDir, p.OldDir} {
+		d := normalizeWinPath(dir)
+		if d != "" && (norm == d || strings.HasPrefix(norm, d+`\`)) {
+			return true
+		}
+	}
+	return false
+}
+
+// selectOwnProcesses filters a process list to closable own processes,
+// never the installer itself.
+func selectOwnProcesses(p paths, procs []processInfo, selfPID int) []processInfo {
+	var out []processInfo
+	for _, pr := range procs {
+		if pr.PID <= 0 || pr.PID == selfPID {
+			continue
+		}
+		if isOwnProcess(p, pr.ExePath) {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// installWithAutoClose runs install; on a locked-file error it closes
+// the own browser processes and retries once automatically, without
+// the user pressing Ismét. Non-lock errors are returned at once.
+func installWithAutoClose(install func() error, closeOwn func() error) error {
+	err := install()
+	if err == nil || !isLockedError(err) {
+		return err
+	}
+	if cerr := closeOwn(); cerr != nil {
+		return err
+	}
+	return install()
 }
 
 func (m *uiModel) fail(gen int, err error) bool {
@@ -589,7 +748,7 @@ func (m uiModel) buttons() []uiButton {
 func (m uiModel) message() string {
 	switch m.State {
 	case uiRunning:
-		return "A VANTA (vagy a régi Villám Kiwi) még fut.\nZárd be teljesen a böngészőt, utána nyomd meg az Ismét gombot.\nA profilod, beállításaid és szűrőid megmaradnak."
+		return lockedBrowserMessage + "\nA profilod, beállításaid és szűrőid megmaradnak."
 	case uiError:
 		if strings.TrimSpace(m.ErrText) != "" {
 			return m.ErrText

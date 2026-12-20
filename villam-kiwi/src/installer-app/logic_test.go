@@ -403,3 +403,133 @@ func TestPatchInstalledProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Own-process filter: only VANTA/Villam Kiwi exes from the install
+// folders may be closed; other browsers/programs never.
+func TestOwnProcessFilter(t *testing.T) {
+	p := defaultPaths(`C:\Users\Szaby\AppData\Local`, `C:\Users\Szaby\Desktop`, `C:\Start\Programs`)
+	procs := []processInfo{
+		{100, `C:\Users\Szaby\AppData\Local\VANTA\Browser\VantaBrowser.exe`},
+		{101, `C:\Users\Szaby\AppData\Local\VANTA\Vanta.exe`},
+		{102, `C:\Users\Szaby\AppData\Local\VANTA\Vanta-Gaming.exe`},
+		{103, `C:\Users\Szaby\AppData\Local\VillamKiwi\Browser\VillamKiwiBrowser.exe`},
+		{104, `C:\Program Files\Google\Chrome\Application\chrome.exe`},
+		{105, `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`},
+		{106, `C:\Users\Szaby\Downloads\VantaBrowser.exe`},                    // same name, foreign folder
+		{107, `C:\Users\Szaby\AppData\Local\VANTA\Uninstall.exe`},             // installer/uninstaller: never
+		{108, `C:\Users\Szaby\AppData\Local\VANTA2\Browser\VantaBrowser.exe`}, // prefix trick
+		{109, `c:/users/szaby/appdata/local/vanta/browser/vantabrowser.exe`},  // case/slash variant
+		{110, ``},
+		{111, `C:\Users\Szaby\AppData\Local\VANTA\Browser\chrome.dll`},
+	}
+	own := selectOwnProcesses(p, procs, 999)
+	got := map[int]bool{}
+	for _, pr := range own {
+		got[pr.PID] = true
+	}
+	for _, want := range []int{100, 101, 102, 103, 109} {
+		if !got[want] {
+			t.Fatalf("own process %d not selected: %v", want, own)
+		}
+	}
+	for _, notWant := range []int{104, 105, 106, 107, 108, 110, 111} {
+		if got[notWant] {
+			t.Fatalf("foreign process %d must never be closed: %v", notWant, own)
+		}
+	}
+	// Installer itself is excluded even if listed.
+	if own := selectOwnProcesses(p, procs, 100); len(own) != 4 {
+		t.Fatalf("self PID must be excluded: %v", own)
+	}
+}
+
+// The user's 78% screenshot: error state must carry a visible
+// Hungarian message, lines fitting the panel, Ismét+Bezárás.
+func TestErrorMessageVisibleAt78(t *testing.T) {
+	m := newUIModel(false)
+	gen, _ := m.beginWork()
+	m.progress(gen, 78, installSteps[2])
+	locked := &os.PathError{Op: "open",
+		Path: `C:\Users\Szaby\AppData\Local\VANTA\Browser\chrome.dll`,
+		Err:  os.ErrPermission}
+	// Raw Windows sharing-violation wording:
+	lockedErr := &lockedSimError{msg: "open C:\\Users\\Szaby\\AppData\\Local\\VANTA\\Browser\\chrome.dll: The process cannot access the file because it is being used by another process."}
+	_ = locked
+	if !isLockedError(lockedErr) {
+		t.Fatal("sharing violation must be detected as locked")
+	}
+	if !m.fail(gen, lockedErr) || m.State != uiError || m.Percent != 78 {
+		t.Fatalf("fail at 78: state=%v pct=%d", m.State, m.Percent)
+	}
+	if m.message() != lockedBrowserMessage {
+		t.Fatalf("locked message: %q", m.message())
+	}
+	lines := m.messageLines()
+	if len(lines) == 0 || len(lines) > 3 {
+		t.Fatalf("message lines: %v", lines)
+	}
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" || len([]rune(line)) > 64 {
+			t.Fatalf("line does not fit panel: %q", line)
+		}
+	}
+	if !strings.Contains(strings.Join(lines, " "), "A VANTA még fut") {
+		t.Fatalf("visible message missing: %v", lines)
+	}
+	btns := m.buttons()
+	if len(btns) != 2 || btns[0].Label != "Ismét" || btns[1].Label != "Bezárás" {
+		t.Fatalf("error buttons: %v", btns)
+	}
+	// Long generic error also wraps into fitting visible lines.
+	m2 := newUIModel(false)
+	g2, _ := m2.beginWork()
+	m2.progress(g2, 78, installSteps[2])
+	m2.fail(g2, &lockedSimError{msg: strings.Repeat("nagyonhosszuhibauzenet ", 40)})
+	for _, line := range m2.messageLines() {
+		if len([]rune(line)) > 64 {
+			t.Fatalf("long error line overflow: %q", line)
+		}
+	}
+	if !strings.Contains(m2.message(), "Hiba történt") {
+		t.Fatalf("generic error message: %q", m2.message())
+	}
+}
+
+type lockedSimError struct{ msg string }
+
+func (e *lockedSimError) Error() string { return e.msg }
+
+// Automatic close + retry: locked error closes own processes and
+// retries once without Ismét; other errors do not retry.
+func TestInstallWithAutoClose(t *testing.T) {
+	lockedErr := &lockedSimError{msg: "open chrome.dll: The process cannot access the file because it is being used by another process."}
+	attempts, closes := 0, 0
+	err := installWithAutoClose(func() error {
+		attempts++
+		if attempts == 1 {
+			return lockedErr
+		}
+		return nil
+	}, func() error { closes++; return nil })
+	if err != nil || attempts != 2 || closes != 1 {
+		t.Fatalf("auto-close retry: err=%v attempts=%d closes=%d", err, attempts, closes)
+	}
+	// Non-lock error: no close, no retry.
+	attempts, closes = 0, 0
+	other := &lockedSimError{msg: "lemez megtelt"}
+	err = installWithAutoClose(func() error { attempts++; return other },
+		func() error { closes++; return nil })
+	if err != other || attempts != 1 || closes != 0 {
+		t.Fatalf("non-lock: err=%v attempts=%d closes=%d", err, attempts, closes)
+	}
+	// Still locked after close+retry: error surfaces for Ismét state.
+	attempts = 0
+	err = installWithAutoClose(func() error { attempts++; return lockedErr },
+		func() error { return nil })
+	if !isLockedError(err) || attempts != 2 {
+		t.Fatalf("still locked: err=%v attempts=%d", err, attempts)
+	}
+	if formatInstallError(err) != lockedBrowserMessage {
+		t.Fatalf("still-locked message: %q", formatInstallError(err))
+	}
+}
