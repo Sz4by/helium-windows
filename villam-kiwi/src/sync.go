@@ -286,11 +286,45 @@ func syncProfileDefaults(profile string) bool {
 	// 2026-12-20). Only missing values are filled, so a deliberate
 	// off in settings survives.
 	fill(profilePrefs, "password_manager_enabled", true)
-	fill(root, "credentials_enable_service", true)
-	fill(root, "credentials_enable_autosignin", true)
+	// Forced on (audit 2026-12-21): the browser itself writes
+	// false for autofill/credentials on first run, so fill-only
+	// never enabled them and the built-in password manager /
+	// address autofill stayed off. User wants Google-like
+	// behaviour: save offer + autofill + auto sign-in on.
+	forceTrue := func(parent map[string]interface{}, key string) {
+		if v, ok := parent[key].(bool); !ok || !v {
+			parent[key] = true
+			changed = true
+		}
+	}
+	forceTrue(root, "credentials_enable_service")
+	forceTrue(root, "credentials_enable_autosignin")
 	autofill := getMap(root, "autofill")
-	fill(autofill, "profile_enabled", true)
+	forceTrue(autofill, "profile_enabled")
 	fill(autofill, "credit_card_enabled", false)
+	// Omnibox search suggestions on (faster typing, Google).
+	forceTrue(getMap(root, "search"), "suggest_enabled")
+	// Own DNS over HTTPS also on migrated profiles (audit
+	// 2026-12-21: only the fresh seed carried it). A deliberate
+	// other DoH provider is kept; missing/automatic gets ours.
+	// NOTE: real hostname is scrubbed to a placeholder on GitHub.
+	doh := getMap(root, "dns_over_https")
+	if tpl, _ := doh["templates"].(string); tpl == "" {
+		doh["templates"] = "https://SAJAT-DNS-HOSTNAME/dns-query"
+		doh["mode"] = "secure"
+		changed = true
+	} else if mode, _ := doh["mode"].(string); mode == "" || mode == "automatic" {
+		doh["mode"] = "secure"
+		changed = true
+	}
+
+	// --- speed: network prediction/preconnect + no background
+	// process after close (speed audit 2026-12-21; migrated
+	// profiles may miss the seed values) ---
+	netPrefs := getMap(root, "net")
+	fill(netPrefs, "network_prediction_options", num("0"))
+	fill(netPrefs, "compression_dictionary_transport_enabled", true)
+	fill(getMap(root, "background_mode"), "enabled", false)
 
 	// --- NetMozi/Megnezed popup allowance ---
 	popups := getMap(getMap(getMap(profilePrefs,

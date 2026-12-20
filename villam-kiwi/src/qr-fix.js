@@ -210,7 +210,11 @@
   // (Discord) that insert/refresh the QR without DOM mutations we
   // can see. Scan is cheap: done elements are skipped via WeakSet.
   [400, 1200, 3000].forEach(t => setTimeout(() => scan(document), t));
-  setInterval(() => scan(document), 5000);
+  // Periodic rescan for SPA login pages, but stop after 60s so
+  // long-lived pages do not pay CPU forever (speed audit
+  // 2026-12-21); the MutationObserver below stays active.
+  const rescan = setInterval(() => scan(document), 5000);
+  setTimeout(() => clearInterval(rescan), 60000);
   document.addEventListener('load', e => {
     if (e.target && e.target.tagName === 'IMG') checkRaster(e.target);
   }, true);

@@ -56,6 +56,12 @@ const prefs = {
     safe_for_autoreplace: true, prepopulate_id: 1, is_active: 1, id: '1', sync_guid: '',
   } },
   toolbar: { pinned_actions: [] },
+  // Built-in password manager + autofill + suggestions on
+  // (audit 2026-12-21: browser defaults them off in Helium).
+  credentials_enable_service: true,
+  credentials_enable_autosignin: true,
+  autofill: { profile_enabled: true, credit_card_enabled: false },
+  search: { suggest_enabled: true },
 };
 fs.writeFileSync(path.join(PROFILE, 'Default', 'Preferences'), JSON.stringify(prefs, null, 1));
 // Gaming low-RAM: Memory Saver aggressive (Local State pref), GPU accel on

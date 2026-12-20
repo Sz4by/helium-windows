@@ -219,6 +219,15 @@ func main() {
 		"--lang=hu",
 		"--no-first-run",
 		"--no-default-browser-check",
+		// Invisible speed (user request 2026-12-21 "gyorsabb is
+		// legyen"): larger disk/media cache so repeat visits skip
+		// the network, parallel downloading for big files, no
+		// hyperlink auditing pings. QUIC/HTTP3 is on by default.
+		// Gaming mode keeps its aggressive Memory Saver on top.
+		"--disk-cache-size=268435456",
+		"--media-cache-size=67108864",
+		"--enable-features=ParallelDownloading",
+		"--no-pings",
 	}
 	start := func(extra []string) *exec.Cmd {
 		cmd := exec.Command(browser, append(append([]string{}, browserArgs...), extra...)...)

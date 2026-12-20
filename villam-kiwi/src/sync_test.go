@@ -255,3 +255,45 @@ func TestLightDarkSwitch(t *testing.T) {
 		t.Errorf("dark force_dark = %v, want true", got)
 	}
 }
+
+// Audit 2026-12-21: browser writes false for autofill/credentials
+// on first run; sync must force them on, enable search
+// suggestions, and put own DoH on migrated profiles too.
+func TestForcedAutofillAndDns(t *testing.T) {
+	profile := t.TempDir()
+	path := writePrefs(t, profile, `{
+		"credentials_enable_service": false,
+		"credentials_enable_autosignin": false,
+		"autofill": {"profile_enabled": false},
+		"search": {"suggest_enabled": false},
+		"dns_over_https": {"mode": "automatic", "templates": ""}
+	}`)
+	syncProfileDefaults(profile)
+	root := readPrefs(t, path)
+	for _, keys := range [][]string{
+		{"credentials_enable_service"},
+		{"credentials_enable_autosignin"},
+		{"autofill", "profile_enabled"},
+		{"search", "suggest_enabled"},
+	} {
+		if got := get(root, keys...); got != true {
+			t.Errorf("%v = %v, want true", keys, got)
+		}
+	}
+	if got := get(root, "dns_over_https", "mode"); got != "secure" {
+		t.Errorf("doh mode = %v, want secure", got)
+	}
+	if tpl, _ := get(root, "dns_over_https", "templates").(string); tpl == "" {
+		t.Errorf("doh templates empty")
+	}
+	// Deliberate other DoH provider kept, mode secured.
+	writePrefs(t, profile, `{"dns_over_https": {"mode": "automatic", "templates": "https://dns.example/dns-query"}}`)
+	syncProfileDefaults(profile)
+	root = readPrefs(t, path)
+	if got := get(root, "dns_over_https", "templates"); got != "https://dns.example/dns-query" {
+		t.Errorf("deliberate doh overwritten: %v", got)
+	}
+	if got := get(root, "dns_over_https", "mode"); got != "secure" {
+		t.Errorf("deliberate doh mode = %v, want secure", got)
+	}
+}

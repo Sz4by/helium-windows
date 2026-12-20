@@ -28,6 +28,14 @@ def vanta_html(scheme):
 <!-- {MARKER.decode()} -->
 <html lang="hu"><head><meta charset="utf-8"><title>VANTA</title>
 <meta name="color-scheme" content="dark light">
+<link rel="preconnect" href="https://www.google.com">
+<link rel="preconnect" href="https://www.youtube.com">
+<link rel="preconnect" href="https://netmozi.com">
+<link rel="preconnect" href="https://szaby.pages.dev">
+<link rel="dns-prefetch" href="https://www.google.com">
+<link rel="dns-prefetch" href="https://www.youtube.com">
+<link rel="dns-prefetch" href="https://netmozi.com">
+<link rel="dns-prefetch" href="https://szaby.pages.dev">
 <style>
 *{{box-sizing:border-box}}
 body{{margin:0;min-height:100vh;color:#fff;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;
@@ -48,7 +56,15 @@ button{{flex:none;border:0;cursor:pointer;border-radius:999px;padding:12px 24px;
 .tile{{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 10px 16px;border-radius:20px;
  color:#fff;text-decoration:none;font-size:14px;font-weight:550;
  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10)}}
-.tile:hover{{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.35)}}
+.tile:hover{{transform:translateY(-3px);background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.35)}}
+.tile:focus-visible,button:focus-visible{{outline:2px solid #fff;outline-offset:3px}}
+.search{{transition:border-color .15s,background .15s,box-shadow .15s}}
+.search:focus-within{{border-color:rgba(255,255,255,.65);background:rgba(255,255,255,.09);box-shadow:0 14px 36px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.08)}}
+.tile{{transition:transform .15s,background .15s,border-color .15s}}
+button{{transition:transform .12s,opacity .12s}}button:hover{{opacity:.88}}button:active{{transform:scale(.97)}}
+@keyframes rise{{from{{opacity:0;transform:translateY(10px)}}to{{opacity:1;transform:none}}}}
+body>*{{animation:rise .35s ease both}}body>*:nth-child(2){{animation-delay:.04s}}body>*:nth-child(3){{animation-delay:.08s}}body>*:nth-child(4){{animation-delay:.12s}}body>*:nth-child(5){{animation-delay:.16s}}
+@media(prefers-reduced-motion:reduce){{body>*{{animation:none}}.tile,button,.search{{transition:none}}}}
 .tile .ic{{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;
  background:rgba(255,255,255,.10);font-size:19px;font-weight:700}}
 @media(prefers-color-scheme:light){{
@@ -59,6 +75,8 @@ input{{color:#111}}input::placeholder{{color:#777}}
 button{{background:#111;color:#fff}}
 .tile{{color:#111;background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.10)}}
 .tile:hover{{background:rgba(0,0,0,.08);border-color:rgba(0,0,0,.35)}}
+.search:focus-within{{border-color:rgba(0,0,0,.55);background:rgba(0,0,0,.06);box-shadow:0 14px 36px rgba(0,0,0,.10),0 0 0 4px rgba(0,0,0,.06)}}
+.tile:focus-visible,button:focus-visible{{outline-color:#111}}
 .tile .ic{{background:rgba(0,0,0,.08)}}
 }}
 @media(max-width:640px){{.tiles{{grid-template-columns:repeat(2,minmax(120px,150px))}}h1{{font-size:28px}}}}
@@ -69,6 +87,7 @@ button{{background:#111;color:#fff}}
 <p class="sub">Gyors, tiszta, reklámmentes</p>
 <form action="https://www.google.com/search" method="get">
  <div class="search">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="flex:none;opacity:.75"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
   <input name="q" placeholder="Keresés Google-lal vagy webcím" autofocus autocomplete="off">
   <input type="hidden" name="hl" value="hu">
   <button type="submit">Keresés</button>
@@ -96,8 +115,10 @@ def patch_pak_ntp(path, scheme):
             except Exception:
                 continue
         if MARKER in dec:
-            print(f'{os.path.basename(path)}: VANTA NTP already built in (resource {rid})')
-            return rid
+            # Already built in: refresh in place so design/speed
+            # updates land on an already-patched pak too.
+            hits.append(rid)
+            continue
         if b'<ntp-app>' in dec and b'new_tab_page.js' in dec:
             hits.append(rid)
     if len(hits) != 1:

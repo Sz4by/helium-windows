@@ -209,3 +209,29 @@ ezt a két sort, és kattints az "Alkalmazás" gombra:
 Ez csak a felugró ablak tiltását oldja fel erről a két
 oldalról; a reklámszűrés a lejátszó oldalakon megmarad.
 A szabályok a Szurok mappa fájljaiban is benne vannak.
+
+Teljes audit + modern + gyorsabb (2026-12-21)
+---------------------------------------------
+- Minden beállítás szekció tesztelve (profil, megjelenés,
+  adatvédelem, teljesítmény, kereső, alapértelmezett böngésző,
+  indítás, nyelvek, letöltések, kisegítő, rendszer,
+  bővítmények, webhelybeállítások, szolgáltatások, névjegy):
+  betöltenek, a kapcsolók mentődnek és újraindítás után
+  megmaradnak.
+- Modern beépített újlap: kereső ikon, fókuszgyűrű, csempe
+  hover/emelkedés, finom belépő animáció (csökkentett mozgás
+  beállításnál kikapcsol), sötétben fekete, világosban fehér.
+- Gyorsabb: nagyobb lemez-/médiagyorsítótár (256/64 MB),
+  párhuzamos letöltés, újlap előcsatlakozás (preconnect)
+  Google/YouTube/NetMozi/Szaby felé, omnibox keresési
+  javaslatok bekapcsolva. Gaming mód alacsony RAM marad.
+- Jelszókezelő/autofill: mentés-felajánlás, automatikus
+  kitöltés és automatikus bejelentkezés alapból bekapcsolva;
+  jelszavak: villam://password-manager. Őszinte korlát: a
+  motor a mentés-felajánlás kapcsolót belsőleg kikapcsolva
+  tarthatja, az importált/átvett jelszavak kitöltése ettől
+  még működik; éles kitöltés Windowson igazolandó.
+- Saját DNS (DoH) meglévő/migrált profilba is beíródik
+  indításkor, nem csak friss telepítésnél.
+- uBlock Origin: 27 filterlista (HUN-0-val), saját + NetMozi
+  szabályok, voe/mxdrop popup-kivételek a friss profilban is.

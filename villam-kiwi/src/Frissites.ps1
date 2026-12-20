@@ -160,6 +160,7 @@ function Patch-VantaNtpPak($path) {
 <!-- VANTA-BUILTIN-NTP -->
 <html lang="hu"><head><meta charset="utf-8"><title>VANTA</title>
 <meta name="color-scheme" content="dark light">
+<link rel="preconnect" href="https://www.google.com"><link rel="preconnect" href="https://www.youtube.com"><link rel="preconnect" href="https://netmozi.com"><link rel="preconnect" href="https://szaby.pages.dev">
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;color:#fff;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;
