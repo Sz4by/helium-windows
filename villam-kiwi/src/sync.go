@@ -183,13 +183,52 @@ func syncProfileDefaults(profile string) {
 	}
 	fill(extTheme, "system_theme", num("0"))
 	overrides := getMap(getMap(root, "extensions"), "chrome_url_overrides")
-	if list, _ := overrides["newtab"].([]interface{}); len(list) == 0 {
-		overrides["newtab"] = []interface{}{
-			map[string]interface{}{
-				"active": true,
-				"entry":  "chrome-extension://" + ntpExtensionID + "/ntp.html",
-			},
+	// Force the VANTA new tab override active: an existing but
+	// inactive/wrong entry (seen on the user's PC: native shortcut
+	// new tab instead of the VANTA tiles) must not survive.
+	wantEntry := "chrome-extension://" + ntpExtensionID + "/ntp.html"
+	list, _ := overrides["newtab"].([]interface{})
+	okOverride := false
+	for _, item := range list {
+		if m, _ := item.(map[string]interface{}); m != nil &&
+			m["entry"] == wantEntry && m["active"] == true {
+			okOverride = true
 		}
+	}
+	if !okOverride {
+		overrides["newtab"] = []interface{}{
+			map[string]interface{}{"active": true, "entry": wantEntry},
+		}
+		changed = true
+	}
+	// Repair the VantaNTP extension registration: a migrated profile
+	// can carry it disabled or pointing at the old install folder,
+	// which silently kills both the new tab override and the QR
+	// content script (user screenshots 2026-12-20: native new tab,
+	// inverted Discord QR). The launcher loads it from
+	// <root>\Extensions\VantaNTP; profile is <root>\Profile.
+	settings := getMap(getMap(root, "extensions"), "settings")
+	ntpSettings, _ := settings[ntpExtensionID].(map[string]interface{})
+	if ntpSettings == nil {
+		ntpSettings = map[string]interface{}{}
+		settings[ntpExtensionID] = ntpSettings
+		changed = true
+	}
+	wantPath := filepath.Join(filepath.Dir(profile), "Extensions", "VantaNTP")
+	if ntpSettings["path"] != wantPath {
+		ntpSettings["path"] = wantPath
+		changed = true
+	}
+	if v, _ := ntpSettings["state"].(json.Number); v.String() != "1" {
+		ntpSettings["state"] = num("1") // enabled
+		changed = true
+	}
+	if dr, _ := ntpSettings["disable_reasons"].([]interface{}); len(dr) > 0 {
+		ntpSettings["disable_reasons"] = []interface{}{}
+		changed = true
+	}
+	if _, ok := ntpSettings["location"]; !ok {
+		ntpSettings["location"] = num("8") // command line
 		changed = true
 	}
 

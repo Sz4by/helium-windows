@@ -14,8 +14,20 @@
   // so a normal black-on-white QR is never touched.
   if (!matchMedia('(prefers-color-scheme: dark)').matches) return;
 
-  const MIN = 80, MAX = 560; // QR login/payment codes are ~120-400px
+  const MIN = 64, MAX = 640; // QR login/payment codes are ~120-400px
   const done = new WeakSet();
+
+  // Explicit QR hint in class/id/aria-label/title (Discord uses
+  // qrCode/qr-code style names). A hinted element is fixed even when
+  // pixel sampling is impossible (tainted canvas, CSS background),
+  // because the page itself says it is a QR code.
+  function qrHint(el) {
+    const s = ((el.className && el.className.baseVal !== undefined
+      ? el.className.baseVal : el.className || '') + ' ' + (el.id || '') +
+      ' ' + (el.getAttribute && (el.getAttribute('aria-label') || '') || '') +
+      ' ' + (el.getAttribute && (el.getAttribute('title') || '') || ''));
+    return /qr[-_ ]?code|qrcode|\bqr\b/i.test(s);
+  }
 
   function samplePixels(draw, w, h) {
     // Returns {black, white, transparent, colored, cornerDark} fractions,
@@ -39,13 +51,16 @@
         else colored++; // mid-grey counts against QR-likeness
       }
       const n = S * S;
-      // Quiet-zone polarity from the four corners (5x5 blocks).
+      // Quiet-zone polarity from the outermost border ring: a normal
+      // QR has a white quiet zone, an inverted (Discord dark card)
+      // QR has a black one. Corner blocks are NOT reliable here,
+      // the finder patterns sit in the corners.
       let cornerDark = 0, cornerN = 0;
-      for (const [cx, cy] of [[0,0],[S-5,0],[0,S-5],[S-5,S-5]])
-        for (let j = cy; j < cy + 5; j++) for (let i = cx; i < cx + 5; i++) {
-          const k = (j * S + i) * 4; cornerN++;
-          if (d[k + 3] >= 128 && d[k] < 80) cornerDark++;
-        }
+      for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+        if (i >= 3 && i < S - 3 && j >= 3 && j < S - 3) continue;
+        const k = (j * S + i) * 4; cornerN++;
+        if (d[k + 3] >= 128 && d[k] < 80) cornerDark++;
+      }
       return { black: black/n, white: white/n, trans: trans/n,
                colored: colored/n, cornerDark: cornerDark/cornerN };
     } catch (e) { return null; } // tainted: cannot verify, do not touch
@@ -56,8 +71,8 @@
     // Two-colour, high contrast, both polarities present. A photo fails
     // on `colored`; a solid logo/icon fails on the minority fraction.
     // Small centre logo (Discord) stays under the colored budget.
-    return s.black >= 0.10 && (s.white + s.trans) >= 0.20 &&
-           s.black + s.white + s.trans >= 0.85 && s.colored <= 0.15;
+    return s.black >= 0.08 && (s.white + s.trans) >= 0.15 &&
+           s.black + s.white + s.trans >= 0.80 && s.colored <= 0.20;
   }
 
   function fix(el, s) {
@@ -95,7 +110,50 @@
     if (done.has(el) || !squareVisible(el)) return;
     if (el.tagName === 'IMG' && (!el.complete || !el.naturalWidth)) return;
     const s = samplePixels((x, S) => x.drawImage(el, 0, 0, S, S));
-    if (isQrLike(s)) fix(el, s);
+    if (isQrLike(s)) { fix(el, s); return; }
+    // Hinted QR with a big centre logo can fail the colour budget;
+    // both polarities present is enough when the page calls it QR.
+    if (s && s.black >= 0.05 && s.white >= 0.05 &&
+        (qrHint(el) || (el.parentElement && qrHint(el.parentElement)))) {
+      fix(el, s); return;
+    }
+    // Hinted QR we cannot sample (tainted): still opt out of force
+    // dark and give it a white quiet zone. If it was originally
+    // white-on-black (Discord dark card), sampling normally works
+    // for data/blob URLs and the invert path above handles it.
+    if (!s && (qrHint(el) || (el.parentElement && qrHint(el.parentElement))))
+      fix(el, { cornerDark: 0, white: 0.5 });
+  }
+
+  function checkBackground(el) {
+    // QR as CSS background-image on a square div.
+    if (done.has(el) || !squareVisible(el)) return;
+    const bg = getComputedStyle(el).backgroundImage;
+    if (!bg || bg === 'none' || !/url\(/.test(bg)) return;
+    const m = bg.match(/url\(["']?(.*?)["']?\)/);
+    if (!m) return;
+    const img = new Image();
+    img.onload = () => {
+      const s = samplePixels((x, S) => x.drawImage(img, 0, 0, S, S));
+      if (isQrLike(s)) fix(el, s);
+      else if (!s && qrHint(el)) fix(el, { cornerDark: 0, white: 0.5 });
+    };
+    img.src = m[1];
+  }
+
+  function checkHinted(el) {
+    // Wrapper div around a QR canvas/img/svg (Discord card): fix the
+    // wrapper so the whole card gets the white quiet zone, and make
+    // sure the inner raster is checked too.
+    if (done.has(el) || !squareVisible(el) || !qrHint(el)) return;
+    const inner = el.querySelector('canvas, img, svg');
+    if (inner) {
+      if (inner.tagName === 'SVG') checkSvg(inner); else checkRaster(inner);
+      if (!done.has(inner)) fix(el, { cornerDark: 0, white: 0.5 });
+    } else if (el.children.length < 100) {
+      checkBackground(el);
+      if (!done.has(el)) fix(el, { cornerDark: 0, white: 0.5 });
+    }
   }
 
   function checkSvg(el) {
@@ -137,12 +195,22 @@
   function scan(root) {
     root.querySelectorAll('canvas, img').forEach(checkRaster);
     root.querySelectorAll('svg').forEach(checkSvg);
-    root.querySelectorAll('div').forEach(checkDivGrid);
+    root.querySelectorAll('div').forEach(el => {
+      checkDivGrid(el); checkHinted(el);
+    });
+    // Shadow DOM: scan open shadow roots too.
+    root.querySelectorAll('*').forEach(el => {
+      if (el.shadowRoot) scan(el.shadowRoot);
+    });
   }
 
   scan(document);
-  // Images/SVG may finish loading after document_idle; rescan a few times.
+  // Images/SVG may finish loading after document_idle; rescan a few
+  // times, then keep a slow periodic rescan for SPA login pages
+  // (Discord) that insert/refresh the QR without DOM mutations we
+  // can see. Scan is cheap: done elements are skipped via WeakSet.
   [400, 1200, 3000].forEach(t => setTimeout(() => scan(document), t));
+  setInterval(() => scan(document), 5000);
   document.addEventListener('load', e => {
     if (e.target && e.target.tagName === 'IMG') checkRaster(e.target);
   }, true);
@@ -151,5 +219,7 @@
   new MutationObserver(() => {
     if (queued) return; queued = true;
     setTimeout(() => { queued = false; scan(document); }, 300);
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  }).observe(document.documentElement,
+    { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['src', 'class', 'style'] });
 })();

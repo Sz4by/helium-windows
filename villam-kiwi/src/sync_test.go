@@ -156,6 +156,45 @@ func TestNoRewriteWhenUnchanged(t *testing.T) {
 	}
 }
 
+// Migrated profile with VantaNTP disabled, old path, inactive
+// override: sync must repair all three (native new tab + dead QR
+// fix on the user's PC, 2026-12-20).
+func TestDisabledNtpExtensionRepaired(t *testing.T) {
+	profile := filepath.Join(t.TempDir(), "VANTA", "Profile")
+	path := writePrefs(t, profile, `{
+		"browser": {"theme": {"color_scheme2": 2}},
+		"extensions": {
+			"chrome_url_overrides": {"newtab": [
+				{"active": false, "entry": "chrome-extension://knlffjnejkpglmicabokhnakelcemckg/ntp.html"}
+			]},
+			"settings": {"knlffjnejkpglmicabokhnakelcemckg": {
+				"state": 0, "disable_reasons": [1],
+				"path": "C:\\Users\\Szaby\\AppData\\Local\\VillamKiwi\\Extensions\\VantaNTP"
+			}}
+		}
+	}`)
+	syncProfileDefaults(profile)
+	root := readPrefs(t, path)
+	base := []string{"extensions", "settings", "knlffjnejkpglmicabokhnakelcemckg"}
+	if got := get(root, append(base, "state")...); got != float64(1) {
+		t.Errorf("ntp state = %v, want 1", got)
+	}
+	wantPath := filepath.Join(filepath.Dir(profile), "Extensions", "VantaNTP")
+	if got := get(root, append(base, "path")...); got != wantPath {
+		t.Errorf("ntp path = %v, want %v", got, wantPath)
+	}
+	if dr, _ := get(root, append(base, "disable_reasons")...).([]interface{}); len(dr) != 0 {
+		t.Errorf("disable_reasons not cleared: %v", dr)
+	}
+	list, _ := get(root, "extensions", "chrome_url_overrides", "newtab").([]interface{})
+	if len(list) != 1 {
+		t.Fatalf("override list = %v", list)
+	}
+	if m, _ := list[0].(map[string]interface{}); m["active"] != true {
+		t.Errorf("override not active: %v", m)
+	}
+}
+
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {

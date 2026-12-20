@@ -130,6 +130,12 @@ magától Google-ra állítja; ha tudatosan másik keresőt választottál, azt 
 írja felül. Ugyanígy pótolja a hiányzó alapbeállításokat is
 (kezdőlap, indulás, elrendezés, könyvjelzősáv), a meglévő
 beállításaid felülírása nélkül.
+Ha Windowson mégis DuckDuckGo maradna a címsávban (a Windows
+védi ezt a beállítást a külső átírástól), egyszeri kézi lépés:
+1. Írd a címsávba: villam://settings/search
+2. A Google sorában kattints a három pontra, majd:
+   "Alapértelmezetté tétel" (Make default).
+Ezt a böngésző érvényesen rögzíti, utána Google marad.
 
 Gyorsítás (Puffin-ötletek helyben)
 ---------------------------------

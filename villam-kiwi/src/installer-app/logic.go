@@ -688,6 +688,54 @@ func patchInstalledProfile(p paths) error {
 	extTheme := getMap(getMap(root, "extensions"), "theme")
 	setIf(extTheme, "id", "user_color_theme_id")
 
+	// VANTA new tab + QR fix reliability (same repair as src/sync.go):
+	// force the newtab override active and the VantaNTP registration
+	// enabled with the current install path. A migrated profile can
+	// carry it disabled or pointing at the old folder, which kills
+	// both the custom new tab and the QR content script.
+	const ntpExtensionID = "knlffjnejkpglmicabokhnakelcemckg"
+	overrides := getMap(getMap(root, "extensions"), "chrome_url_overrides")
+	wantEntry := "chrome-extension://" + ntpExtensionID + "/ntp.html"
+	okOverride := false
+	if list, _ := overrides["newtab"].([]interface{}); list != nil {
+		for _, item := range list {
+			if m, _ := item.(map[string]interface{}); m != nil &&
+				m["entry"] == wantEntry && m["active"] == true {
+				okOverride = true
+			}
+		}
+	}
+	if !okOverride {
+		overrides["newtab"] = []interface{}{
+			map[string]interface{}{"active": true, "entry": wantEntry},
+		}
+		changed = true
+	}
+	settings := getMap(getMap(root, "extensions"), "settings")
+	ntpSettings, _ := settings[ntpExtensionID].(map[string]interface{})
+	if ntpSettings == nil {
+		ntpSettings = map[string]interface{}{}
+		settings[ntpExtensionID] = ntpSettings
+		changed = true
+	}
+	wantPath := filepath.Join(p.InstallDir, "Extensions", "VantaNTP")
+	if ntpSettings["path"] != wantPath {
+		ntpSettings["path"] = wantPath
+		changed = true
+	}
+	if v, _ := ntpSettings["state"].(json.Number); v.String() != "1" {
+		ntpSettings["state"] = num("1")
+		changed = true
+	}
+	if dr, _ := ntpSettings["disable_reasons"].([]interface{}); len(dr) > 0 {
+		ntpSettings["disable_reasons"] = []interface{}{}
+		changed = true
+	}
+	if _, ok := ntpSettings["location"]; !ok {
+		ntpSettings["location"] = num("8")
+		changed = true
+	}
+
 	profilePrefs := getMap(root, "profile")
 	popups := getMap(getMap(getMap(profilePrefs,
 		"content_settings"), "exceptions"), "popups")
