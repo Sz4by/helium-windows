@@ -5,9 +5,12 @@ Kétféleképpen használható:
 1. Telepítővel (ajánlott): VANTA-Setup.exe
    Egyablakos, egykattintásos telepítő, mint a Chrome-é, csak
    VANTA fekete-fehér dizájnnal: elindítod, magától telepít,
-   a végén egy gombbal indíthatod a böngészőt. Nem kér
-   rendszergazdai jogot,
-   a %LOCALAPPDATA%\VANTA mappába kerül, parancsikont tesz
+   a végén egy gombbal indíthatod a böngészőt. Induláskor
+   magától rendszergazdai jogot kér (Windows UAC ablak:
+   "Igen"), nem kell jobb klikkel futtatnod. A böngésző
+   ettől még a saját felhasználói mappádba,
+   a %LOCALAPPDATA%\VANTA mappába kerül, és normál
+   (nem rendszergazdai) joggal indul. parancsikont tesz
    az Asztalra és a Start menübe, és a Windows Alkalmazások
    listájából eltávolítható.
    Ha korábban Villám Kiwi néven volt telepítve, a telepítő
@@ -41,10 +44,10 @@ Mi van benne?
   Bekapcsolás: "AdGuard bekapcsolasa.exe" indítása.
   (Első AdGuard-indításkor megnyílik az AdGuard üdvözlő oldala.)
   A beállítás-mentésed a Szurok mappában importálható.
-- Modern fekete-fehér VANTA kinézet, sötét mód, szürke
-  kiemelő színnel. (A beállítások néhány kapcsolója a
-  Chromium alap kiemelő színét használhatja, azt a téma
-  nem tudja felülírni.) Induláskor az ablak kb. egy
+- Modern fekete-fehér VANTA kinézet, sötét mód, világos
+  szürke kiemelő színnel a kapcsolókon, gombokon és
+  linkeken (nem kék/lila). A böngészőmotor színrendszere
+  miatt a kiemelés halvány szürke, nem tisztán fehér. Induláskor az ablak kb. egy
   másodperc múlva jelenik meg a saját VANTA újlappal: az
   indító előbb háttérben elindítja a böngészőt, hogy az első
   lap is a saját újlap legyen, ne a beépített.
@@ -53,7 +56,9 @@ Mi van benne?
 - A weboldalak is sötétednek sötét módban: amelyik oldalnak
   van saját sötét kinézete, az azt használja, a csak világos
   oldalakat (pl. NetMozi) a böngésző sötétíti el, a képek
-  eredeti színben maradnak. Ha a Beállítások -> Megjelenés
+  eredeti színben maradnak. A QR kódokat (pl. Discord
+  bejelentkezés) a VANTA visszafordítja fekete-fehérre
+  fehér háttérrel, hogy a telefon be tudja olvasni. Ha a Beállítások -> Megjelenés
   menüben világos módra váltasz, zárd be teljesen a
   böngészőt és nyisd meg újra: utána az oldalak is
   világosak lesznek, eredeti kinézetükben. Ugyanígy
@@ -120,8 +125,8 @@ Kereső: Google
 --------------
 Az alapértelmezett kereső a Google, az újlap keresője is
 Google-lal keres. Ha a meglévő profilodban DuckDuckGo volt
-vagy nem volt kereső beállítva, az indító magától Google-ra
-állítja; ha tudatosan másik keresőt választottál, azt nem
+vagy nem volt kereső beállítva, a telepítő és az indító
+magától Google-ra állítja; ha tudatosan másik keresőt választottál, azt nem
 írja felül. Ugyanígy pótolja a hiányzó alapbeállításokat is
 (kezdőlap, indulás, elrendezés, könyvjelzősáv), a meglévő
 beállításaid felülírása nélkül.

@@ -18,3 +18,15 @@ haladássáv, magyar státuszszövegek, nincs varázsló.
 - `rsrc.syso` — VANTA ikon az exe-ben (akavel/rsrc, Vanta.ico).
 
 Build: `./build.sh` → `your_files/VANTA-Setup.exe`.
+- Állapotgép (2026-12-20): telepítés közben nincs gomb, csak
+  státusz+haladássáv; hiba esetén Ismét+Bezárás hibaüzenettel;
+  kész esetén VANTA indítása+Bezárás. Dupla Ismét nem indít
+  második telepítést, régi callbackek eldobódnak.
+- `manifest.xml` — requireAdministrator: a telepítő magától kér
+  UAC rendszergazdai jogot; a böngésző de-eleváltan (normál
+  joggal) indul a befejező oldalról.
+- Telepítéskor a profilba is beíródik: Google kereső
+  (template+mirror), NetMozi popup-engedély, monochrome
+  kiemelő szín; plusz ajánlott (recommended) kereső-policy
+  registrybe, mert a Windows a kívülről írt kereső-prefet
+  HMAC-tamperként reseteli.

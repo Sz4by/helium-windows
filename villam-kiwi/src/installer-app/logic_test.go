@@ -256,3 +256,150 @@ func TestLogoDecodes(t *testing.T) {
 		t.Fatalf("white V pixels: %d, logo would be invisible", white)
 	}
 }
+
+// State machine: working shows no buttons and a status; error shows
+// Ismét+Bezárás with a message and a stopped bar; retry returns to
+// working immediately; done shows launch+Bezárás.
+func TestUIStateMachine(t *testing.T) {
+	m := newUIModel(false)
+	gen, ok := m.beginWork()
+	if !ok || m.State != uiWorking {
+		t.Fatalf("begin: ok=%v state=%v", ok, m.State)
+	}
+	if len(m.buttons()) != 0 {
+		t.Fatalf("working must have no buttons, got %v", m.buttons())
+	}
+	if strings.TrimSpace(m.message()) == "" {
+		t.Fatal("working status must never be empty")
+	}
+	if m.canClose() {
+		t.Fatal("X/Alt+F4 must be disabled while working")
+	}
+	// Double retry click must not start a second install.
+	if _, ok := m.beginWork(); ok {
+		t.Fatal("second beginWork while working must be refused")
+	}
+	if !m.progress(gen, 71, installSteps[2]) || m.Percent != 71 {
+		t.Fatalf("progress: %d", m.Percent)
+	}
+	m.progress(gen, 40, "")
+	if m.Percent != 71 || m.message() != installSteps[2] {
+		t.Fatal("percent must not go backwards, empty status must not blank the text")
+	}
+	// Error at 71%: buttons + visible message, bar stopped.
+	longErr := &os.PathError{Op: "open", Path: `C:\Users\Szaby\AppData\Local\VANTA\Browser\` + strings.Repeat("nagyonhosszufajlnev", 30) + ".dll", Err: os.ErrPermission}
+	if !m.fail(gen, longErr) || m.State != uiError {
+		t.Fatal("fail transition")
+	}
+	btns := m.buttons()
+	if len(btns) != 2 || btns[0].Label != "Ismét" || btns[1].Label != "Bezárás" {
+		t.Fatalf("error buttons: %v", btns)
+	}
+	if !strings.Contains(m.message(), "Hiba történt") || len([]rune(m.message())) > 260 {
+		t.Fatalf("error message must be visible and fit: %q", m.message())
+	}
+	if m.progress(gen, 90, installSteps[2]) || m.Percent != 71 {
+		t.Fatal("bar must stay stopped in error state")
+	}
+	if !m.canClose() {
+		t.Fatal("close must be allowed in error state")
+	}
+	// Ismét: immediately back to working, buttons gone, status back.
+	gen2, ok := m.beginWork()
+	if !ok || gen2 == gen || m.State != uiWorking || m.Percent != 0 {
+		t.Fatalf("retry: ok=%v gen %d->%d state=%v pct=%d", ok, gen, gen2, m.State, m.Percent)
+	}
+	if len(m.buttons()) != 0 || strings.TrimSpace(m.message()) == "" || m.ErrText != "" {
+		t.Fatal("retry must hide buttons and restore status at once")
+	}
+	// Stale callbacks from the failed attempt are dropped.
+	if m.progress(gen, 99, "régi") || m.fail(gen, longErr) || m.finish(gen) {
+		t.Fatal("stale generation must be ignored")
+	}
+	if !m.progress(gen2, 100, installSteps[5]) || !m.finish(gen2) {
+		t.Fatal("finish transition")
+	}
+	btns = m.buttons()
+	if len(btns) != 2 || btns[0].Label != "VANTA indítása" || btns[1].Label != "Bezárás" {
+		t.Fatalf("done buttons: %v", btns)
+	}
+	if !strings.Contains(m.message(), "VANTA kész") || m.Percent != 100 || !m.canClose() {
+		t.Fatalf("done message/percent: %q %d", m.message(), m.Percent)
+	}
+}
+
+// Running-browser state and uninstall flow button visibility.
+func TestUIRunningAndUninstall(t *testing.T) {
+	m := newUIModel(false)
+	gen, _ := m.beginWork()
+	if !m.markRunning(gen) || m.State != uiRunning || m.Percent != 0 {
+		t.Fatal("running transition")
+	}
+	if len(m.buttons()) != 2 || m.buttons()[0].Label != "Ismét" {
+		t.Fatalf("running buttons: %v", m.buttons())
+	}
+	if !strings.Contains(m.message(), "még fut") {
+		t.Fatalf("running message: %q", m.message())
+	}
+	if _, ok := m.beginWork(); !ok || len(m.buttons()) != 0 {
+		t.Fatal("retry from running must hide buttons")
+	}
+
+	u := newUIModel(true)
+	if u.State != uiConfirmUninstall || len(u.buttons()) != 2 || u.buttons()[0].Label != "Eltávolítás" {
+		t.Fatalf("uninstall confirm: %v %v", u.State, u.buttons())
+	}
+	if strings.TrimSpace(u.message()) == "" || !u.canClose() {
+		t.Fatal("confirm message/close")
+	}
+	ugen, ok := u.beginWork()
+	if !ok || len(u.buttons()) != 0 || u.message() != "Eltávolítás…" || u.canClose() {
+		t.Fatal("uninstall working must have no buttons, status, no close")
+	}
+	if !u.finish(ugen) || len(u.buttons()) != 1 || u.buttons()[0].Label != "Bezárás" {
+		t.Fatalf("uninstall done buttons: %v", u.buttons())
+	}
+	if !strings.Contains(u.message(), "Eltávolítva") {
+		t.Fatalf("uninstall done message: %q", u.message())
+	}
+}
+
+// Installer writes Google search + NetMozi popup allowance into the
+// profile at install time (launcher sync alone did not land for the
+// user); deliberate other search engines stay untouched.
+func TestPatchInstalledProfile(t *testing.T) {
+	base := t.TempDir()
+	p := defaultPaths(base, filepath.Join(base, "Desktop"), filepath.Join(base, "Programs"))
+	prefPath := filepath.Join(p.InstallDir, "Profile", "Default", "Preferences")
+	os.MkdirAll(filepath.Dir(prefPath), 0o755)
+	os.WriteFile(prefPath, []byte(`{"default_search_provider_data":{"template_url_data":{"short_name":"DuckDuckGo","url":"https://duckduckgo.com/?q={searchTerms}"}},"big":12345678901234567890}`), 0o644)
+	if err := patchInstalledProfile(p); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(prefPath)
+	if !strings.Contains(string(data), `"short_name":"Google"`) {
+		t.Fatalf("Google not written: %s", data)
+	}
+	for _, origin := range popupAllowOrigins {
+		if !strings.Contains(string(data), origin) {
+			t.Fatalf("popup allowance missing %s: %s", origin, data)
+		}
+	}
+	if !strings.Contains(string(data), "12345678901234567890") {
+		t.Fatal("large int not preserved")
+	}
+	// Deliberate Bing stays.
+	os.WriteFile(prefPath, []byte(`{"default_search_provider_data":{"template_url_data":{"short_name":"Bing"}}}`), 0o644)
+	if err := patchInstalledProfile(p); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(prefPath)
+	if !strings.Contains(string(data), `"short_name":"Bing"`) {
+		t.Fatalf("deliberate search overwritten: %s", data)
+	}
+	// Missing profile is not an error.
+	p2 := defaultPaths(t.TempDir(), base, base)
+	if err := patchInstalledProfile(p2); err != nil {
+		t.Fatal(err)
+	}
+}

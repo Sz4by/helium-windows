@@ -73,10 +73,10 @@ func TestSparseProfileGetsDefaults(t *testing.T) {
 		{[]string{"ntp", "shortcuts_visible"}, false},
 		{[]string{"browser", "check_default_browser"}, false},
 		{[]string{"profile", "name"}, "VANTA"},
-		{[]string{"extensions", "theme", "id"}, themeExtensionID},
-		{[]string{"browser", "theme", "is_grayscale2"}, true},
+		{[]string{"extensions", "theme", "id"}, "user_color_theme_id"},
+		{[]string{"browser", "theme", "is_grayscale2"}, false},
 		{[]string{"browser", "theme", "follows_system_colors"}, false},
-		{[]string{"browser", "theme", "user_color2"}, float64(-12961222)},
+		{[]string{"browser", "theme", "user_color2"}, float64(-1)},
 		{[]string{"webkit", "webprefs", "force_dark_mode_enabled"}, true},
 		{[]string{"profile", "content_settings", "exceptions", "popups", "https://mindjart.megnezed.com,*", "setting"}, float64(1)},
 	}

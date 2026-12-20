@@ -52,9 +52,14 @@ WEBSTORE_RULES = [
     # Helium/ungoogled domain substitution neuters Google hosts to a
     # fake .qjz9zk TLD, so the theme/extension "open in web store"
     # link lands on ERR_BLOCKED_BY_CLIENT. Point the web store hosts
-    # back at the real store, same length (a dummy userinfo / extra
-    # path slashes pad the shorter host; the store redirects clean).
-    (b'https://chromewebstore.9oo91e.qjz9zk/', b'https://aa@chromewebstore.google.com/'),
+    # back at the real store, same length. NO userinfo padding: the
+    # earlier aa@ form broke Google's consent continue URL
+    # (consent.google.com error page). http + /%2e/ pads to the same
+    # length, the store 302-redirects to the clean https detail URL
+    # (curl-verified 200, no consent hop), and HSTS upgrades anyway.
+    (b'https://chromewebstore.9oo91e.qjz9zk/', b'http://chromewebstore.google.com/%2e/'),
+    # migrate binaries patched with the old aa@ form
+    (b'https://aa@chromewebstore.google.com/', b'http://chromewebstore.google.com/%2e/'),
     (b'chrome.9oo91e.qjz9zk/webstore', b'chrome.google.com////webstore'),
 ]
 

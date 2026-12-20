@@ -6,6 +6,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	_ "image/png" // logo.png decoder; without this image.Decode fails and no logo is drawn
@@ -424,4 +425,320 @@ func uninstallFiles(p paths, prog progressFn) error {
 		prog(100, "Eltávolítva. A profilod megmaradt.")
 	}
 	return nil
+}
+
+// ---------- installer UI state machine ----------
+// Strict states: while working there are NO buttons, only logo, title,
+// feature line, status text and the progress bar. Buttons exist only in
+// running/error (Ismét + Bezárás), done (launch + Bezárás) and the
+// uninstall confirm. Retry returns to working immediately. A generation
+// counter makes stale goroutine callbacks from a previous attempt
+// harmless, and beginWork refuses a second concurrent install
+// (double-clicked Ismét must not extract twice into the same folder).
+
+type uiState int
+
+const (
+	uiWorking uiState = iota
+	uiRunning         // browser running, ask retry
+	uiDone
+	uiError
+	uiConfirmUninstall
+)
+
+type uiButton struct {
+	Label   string
+	ID      string
+	Primary bool
+	Width   int
+}
+
+type uiModel struct {
+	State     uiState
+	Percent   int
+	Status    string
+	ErrText   string
+	Uninstall bool
+	Gen       int
+}
+
+func newUIModel(uninstall bool) uiModel {
+	m := uiModel{State: uiWorking, Uninstall: uninstall}
+	if uninstall {
+		m.State = uiConfirmUninstall
+	}
+	return m
+}
+
+// beginWork enters working state. It returns ok=false when an install
+// is already running, so a double retry click cannot start a second one.
+func (m *uiModel) beginWork() (gen int, ok bool) {
+	if m.State == uiWorking && m.Gen > 0 {
+		return m.Gen, false
+	}
+	m.Gen++
+	m.State = uiWorking
+	m.Percent = 0
+	m.ErrText = ""
+	if m.Uninstall {
+		m.Status = "Eltávolítás…"
+	} else {
+		m.Status = installSteps[0]
+	}
+	return m.Gen, true
+}
+
+// progress applies a progress callback only for the current attempt
+// while working; stale callbacks after error/done are dropped, so the
+// bar stays stopped in the error state.
+func (m *uiModel) progress(gen, percent int, status string) bool {
+	if gen != m.Gen || m.State != uiWorking {
+		return false
+	}
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	if percent > m.Percent {
+		m.Percent = percent
+	}
+	if strings.TrimSpace(status) != "" {
+		m.Status = status
+	}
+	return true
+}
+
+func (m *uiModel) markRunning(gen int) bool {
+	if gen != m.Gen || m.State != uiWorking {
+		return false
+	}
+	m.State = uiRunning
+	m.Percent = 0
+	return true
+}
+
+// formatInstallError keeps the message short enough to always fit the
+// window text box; a long raw path error must never overflow into
+// invisibility (the user would see buttons with no explanation).
+func formatInstallError(err error) string {
+	msg := "ismeretlen hiba"
+	if err != nil && strings.TrimSpace(err.Error()) != "" {
+		msg = strings.TrimSpace(err.Error())
+	}
+	const maxRunes = 180
+	if r := []rune(msg); len(r) > maxRunes {
+		msg = string(r[:maxRunes]) + "…"
+	}
+	return "Hiba történt: " + msg + "\nNyomd meg az Ismét gombot az újrapróbáláshoz."
+}
+
+func (m *uiModel) fail(gen int, err error) bool {
+	if gen != m.Gen || m.State != uiWorking {
+		return false
+	}
+	m.State = uiError
+	m.ErrText = formatInstallError(err)
+	return true
+}
+
+func (m *uiModel) finish(gen int) bool {
+	if gen != m.Gen || m.State != uiWorking {
+		return false
+	}
+	m.State = uiDone
+	m.Percent = 100
+	m.ErrText = ""
+	if m.Uninstall {
+		m.Status = "Eltávolítva. A profilod megmaradt."
+	} else {
+		m.Status = installSteps[len(installSteps)-1]
+	}
+	return true
+}
+
+func (m uiModel) canClose() bool { return m.State != uiWorking }
+
+// buttons is the single source of truth for button visibility.
+func (m uiModel) buttons() []uiButton {
+	switch m.State {
+	case uiDone:
+		if m.Uninstall {
+			return []uiButton{{"Bezárás", "close", true, 180}}
+		}
+		return []uiButton{
+			{"VANTA indítása", "launch", true, 220},
+			{"Bezárás", "close", false, 160},
+		}
+	case uiRunning, uiError:
+		return []uiButton{
+			{"Ismét", "retry", true, 180},
+			{"Bezárás", "close", false, 160},
+		}
+	case uiConfirmUninstall:
+		return []uiButton{
+			{"Eltávolítás", "uninstall", true, 200},
+			{"Mégse", "close", false, 160},
+		}
+	}
+	return nil // uiWorking: no buttons, ever
+}
+
+// message is never empty in any state.
+func (m uiModel) message() string {
+	switch m.State {
+	case uiRunning:
+		return "A VANTA (vagy a régi Villám Kiwi) még fut.\nZárd be teljesen a böngészőt, utána nyomd meg az Ismét gombot.\nA profilod, beállításaid és szűrőid megmaradnak."
+	case uiError:
+		if strings.TrimSpace(m.ErrText) != "" {
+			return m.ErrText
+		}
+		return formatInstallError(nil)
+	case uiDone:
+		if m.Uninstall {
+			return "Eltávolítva. A profilod, beállításaid és szűrőid megmaradtak."
+		}
+		return "VANTA kész. A profilod és beállításaid megmaradtak."
+	case uiConfirmUninstall:
+		return "Eltávolítod a VANTA böngészőt?\nA profilod, beállításaid és szűrőid megmaradnak."
+	default: // uiWorking
+		if strings.TrimSpace(m.Status) != "" {
+			return m.Status
+		}
+		if m.Uninstall {
+			return "Eltávolítás…"
+		}
+		return installSteps[0]
+	}
+}
+
+// patchInstalledProfile writes the Google search default and the
+// NetMozi/Megnezed popup allowance into the installed profile at
+// install time (browser closed, checked before install), not only in
+// the launcher sync: if the user starts Browser\VantaBrowser.exe or an
+// old pinned shortcut, the launcher sync is skipped, and on the user's
+// PC the sync visibly did not land (DuckDuckGo omnibox, NetMozi links
+// not opening). Same rules as src/sync.go: Google replaces only a
+// missing/DuckDuckGo default, deliberate other search engines stay.
+func patchInstalledProfile(p paths) error {
+	path := filepath.Join(p.InstallDir, "Profile", "Default", "Preferences")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil // no profile yet: seed profile already carries both
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var root map[string]interface{}
+	if dec.Decode(&root) != nil {
+		return nil // never break the install over a profile we cannot parse
+	}
+	changed := false
+	getMap := func(parent map[string]interface{}, key string) map[string]interface{} {
+		m, _ := parent[key].(map[string]interface{})
+		if m == nil {
+			m = map[string]interface{}{}
+			parent[key] = m
+			changed = true
+		}
+		return m
+	}
+	num := func(n string) json.Number { return json.Number(n) }
+
+	dsp := getMap(root, "default_search_provider_data")
+	tud, _ := dsp["template_url_data"].(map[string]interface{})
+	shortName := ""
+	if tud != nil {
+		shortName, _ = tud["short_name"].(string)
+	}
+	if tud == nil || shortName == "" || shortName == "DuckDuckGo" {
+		google := googleTemplateURLData()
+		dsp["template_url_data"] = google
+		// Mirror must match template exactly (Windows tamper check
+		// resets the search engine on mismatch -> DuckDuckGo).
+		mirror := make(map[string]interface{}, len(google))
+		for k, v := range google {
+			mirror[k] = v
+		}
+		dsp["mirrored_template_url_data"] = mirror
+		if dspGuid := getMap(root, "default_search_provider"); dspGuid != nil {
+			delete(dspGuid, "guid")
+		}
+		changed = true
+	}
+
+	// Monochrome accent (same winner combination as src/sync.go):
+	// grayscale off + white user colour + neutral variant +
+	// user_color_theme_id, otherwise toggles/buttons stay lavender.
+	theme := getMap(getMap(root, "browser"), "theme")
+	setIf := func(parent map[string]interface{}, key string, value interface{}) {
+		if parent[key] != value {
+			parent[key] = value
+			changed = true
+		}
+	}
+	setIf(theme, "is_grayscale2", false)
+	setIf(theme, "follows_system_colors", false)
+	setIf(theme, "user_color2", num("-1"))
+	setIf(theme, "color_variant2", num("2"))
+	if _, ok := theme["color_scheme2"]; !ok {
+		theme["color_scheme2"] = num("2")
+		changed = true
+	}
+	extTheme := getMap(getMap(root, "extensions"), "theme")
+	setIf(extTheme, "id", "user_color_theme_id")
+
+	profilePrefs := getMap(root, "profile")
+	popups := getMap(getMap(getMap(profilePrefs,
+		"content_settings"), "exceptions"), "popups")
+	for _, origin := range popupAllowOrigins {
+		entry, _ := popups[origin].(map[string]interface{})
+		if entry == nil || entry["setting"] != num("1") {
+			popups[origin] = map[string]interface{}{"setting": num("1")}
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	out, err := json.Marshal(root)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, out, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+var popupAllowOrigins = []string{
+	"https://mindjart.megnezed.com,*",
+	"https://netmozi.com,*",
+	"https://www.netmozi.com,*",
+}
+
+func googleTemplateURLData() map[string]interface{} {
+	num := func(n string) json.Number { return json.Number(n) }
+	return map[string]interface{}{
+		"short_name":                  "Google",
+		"keyword":                     "google.com",
+		"url":                         "https://www.google.com/search?q={searchTerms}&hl=hu",
+		"suggestions_url":             "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu",
+		"favicon_url":                 "https://www.google.com/favicon.ico",
+		"input_encodings":             []interface{}{"UTF-8"},
+		"safe_for_autoreplace":        true,
+		"prepopulate_id":              num("1"),
+		"is_active":                   num("1"),
+		"id":                          "1",
+		"sync_guid":                   "",
+		"created_from_play_api":       false,
+		"enforced_by_policy":          false,
+		"featured_by_policy":          false,
+		"image_url":                   "",
+		"new_tab_url":                 "",
+		"search_url_post_params":      "",
+		"suggestions_url_post_params": "",
+		"starter_pack_id":             num("0"),
+	}
 }

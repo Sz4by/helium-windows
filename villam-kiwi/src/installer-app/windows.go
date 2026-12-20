@@ -125,7 +125,25 @@ func regDeleteTree(subkey string) {
 		uintptr(unsafe.Pointer(utf16(subkey))))
 }
 
+// writeSearchPolicy writes a RECOMMENDED (not mandatory) default
+// search provider policy. Reason: on Windows the default-search pref
+// is HMAC-protected (tracked pref); values written externally into
+// Preferences are reset as tampering and the fallback is DuckDuckGo.
+// A recommended policy is applied by the browser itself and the user
+// can still override it in settings. The policy registry path for
+// this Chromium-family build is not verified on Windows, so both the
+// Chromium and Helium paths are written; a wrong path is inert.
+func writeSearchPolicy() {
+	for _, base := range []string{`Software\Policies\Chromium\Recommended`, `Software\Policies\Helium\Recommended`} {
+		regSetString(base, "DefaultSearchProviderName", "Google")
+		regSetString(base, "DefaultSearchProviderKeyword", "google.com")
+		regSetString(base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu")
+		regSetString(base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu")
+	}
+}
+
 func writeRegistry(p paths) error {
+	writeSearchPolicy()
 	_, total, _ := payloadInfo(payloadZip)
 	estKB := int(total / 1024)
 	if err := regSetString(`Software\VANTA`, "InstallDir", p.InstallDir); err != nil {
@@ -249,6 +267,14 @@ func doInstall(p paths, prog progressFn) error {
 		return err
 	}
 	if prog != nil {
+		prog(95, installSteps[4])
+	}
+	// Search + popup defaults into the profile now (browser closed),
+	// not only via the launcher sync.
+	if err := patchInstalledProfile(p); err != nil {
+		return err
+	}
+	if prog != nil {
 		prog(96, installSteps[4])
 	}
 	if err := copySelfTo(filepath.Join(p.InstallDir, "Uninstall.exe")); err != nil {
@@ -275,8 +301,75 @@ func doUninstall(p paths, prog progressFn) error {
 	return nil
 }
 
+// launchVanta starts the browser WITHOUT the installer's elevated
+// token: the installer requests administrator rights (manifest), but
+// the browser must run as the normal user, otherwise profile files
+// end up admin-owned and drag-and-drop breaks. The shell (explorer)
+// token is medium integrity; duplicate it for the child process.
+// Falls back to a plain start if any step fails.
 func launchVanta(p paths) {
-	cmd := exec.Command(filepath.Join(p.InstallDir, "Vanta.exe"))
+	exe := filepath.Join(p.InstallDir, "Vanta.exe")
+	if launchUnelevated(exe, p.InstallDir) {
+		return
+	}
+	cmd := exec.Command(exe)
 	cmd.Dir = p.InstallDir
 	cmd.Start()
+}
+
+func launchUnelevated(exe, dir string) bool {
+	shell, _, _ := proc(user32, "GetShellWindow").Call()
+	if shell == 0 {
+		return false
+	}
+	var pid uint32
+	proc(user32, "GetWindowThreadProcessId").Call(shell, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return false
+	}
+	const processQueryLimited = 0x1000
+	procHandle, _, _ := proc(kernel32, "OpenProcess").Call(processQueryLimited, 0, uintptr(pid))
+	if procHandle == 0 {
+		return false
+	}
+	defer proc(kernel32, "CloseHandle").Call(procHandle)
+	var token uintptr
+	const tokenDuplicateQueryAssign = 0x0002 | 0x0008 | 0x0001
+	r, _, _ := proc(advapi32, "OpenProcessToken").Call(procHandle, tokenDuplicateQueryAssign, uintptr(unsafe.Pointer(&token)))
+	if r == 0 || token == 0 {
+		return false
+	}
+	defer proc(kernel32, "CloseHandle").Call(token)
+	var dup uintptr
+	// DuplicateTokenEx: SecurityImpersonation=2, TokenPrimary=1
+	r, _, _ = proc(advapi32, "DuplicateTokenEx").Call(token, 0xF01FF, 0, 2, 1, uintptr(unsafe.Pointer(&dup)))
+	if r == 0 || dup == 0 {
+		return false
+	}
+	defer proc(kernel32, "CloseHandle").Call(dup)
+	type startupInfo struct {
+		cb         uint32
+		_          [7]uintptr
+		flags      uint32
+		showWindow uint16
+		_          uint16
+		_          [3]uintptr
+	}
+	type processInfo struct {
+		process, thread uintptr
+		pid, tid        uint32
+	}
+	si := startupInfo{cb: 104}
+	var pi processInfo
+	cmdLine := utf16(`"` + exe + `"`)
+	r, _, _ = proc(advapi32, "CreateProcessWithTokenW").Call(dup, 0,
+		uintptr(unsafe.Pointer(utf16(exe))), uintptr(unsafe.Pointer(cmdLine)),
+		0, 0, uintptr(unsafe.Pointer(utf16(dir))),
+		uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+	if r == 0 {
+		return false
+	}
+	proc(kernel32, "CloseHandle").Call(pi.process)
+	proc(kernel32, "CloseHandle").Call(pi.thread)
+	return true
 }

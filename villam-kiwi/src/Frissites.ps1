@@ -75,7 +75,8 @@ function Patch-VillamBytes([byte[]]$bytes, [bool]$binary) {
     }
     # Web store links: Helium's fake .qjz9zk host is blocked; point
     # back at the real store, same length (path slashes pad it).
-    $s = $s.Replace('https://chromewebstore.9oo91e.qjz9zk/', 'https://aa@chromewebstore.google.com/')
+    $s = $s.Replace('https://chromewebstore.9oo91e.qjz9zk/', 'http://chromewebstore.google.com/%2e/')
+    $s = $s.Replace('https://aa@chromewebstore.google.com/', 'http://chromewebstore.google.com/%2e/')
     $s = $s.Replace('chrome.9oo91e.qjz9zk/webstore', 'chrome.google.com////webstore')
     $s = $s.Replace('chrome-untrusted://', 'villam-untrusted://')
     $s = $s.Replace('chrome-search://', 'villam-search://')

@@ -121,21 +121,30 @@ func syncProfileDefaults(profile string) {
 			dark = true
 		}
 	}
-	// Monochrome everywhere: grayscale palette + grey user colour,
-	// otherwise Chromium's default blue accent shows on toggles,
-	// selected buttons and links. Forced on purpose (user asked
-	// for black-and-white colours throughout).
-	if v, ok := theme["is_grayscale2"].(bool); !ok || !v {
-		theme["is_grayscale2"] = true
+	// Monochrome accent, measured on Linux same-version (accent-exp):
+	// the baseline grayscale scheme's primary is lavender #bac3ff and
+	// is_grayscale2=true overrides any user colour back to lavender.
+	// The working combination is grayscale OFF + white user colour +
+	// neutral variant + extensions.theme.id="user_color_theme_id"
+	// (below): toggles/buttons/links become light grey #b8cacd
+	// instead of blue/lavender. Pure white is not reachable through
+	// prefs (Material neutral primary is fixed tone 80/chroma 12).
+	if v, ok := theme["is_grayscale2"].(bool); !ok || v {
+		theme["is_grayscale2"] = false
 		changed = true
 	}
 	if v, ok := theme["follows_system_colors"].(bool); !ok || v {
 		theme["follows_system_colors"] = false
 		changed = true
 	}
-	// SkColor ARGB 0xFF3A3A3A as signed int32.
-	if v, ok := theme["user_color2"].(json.Number); !ok || v.String() != "-12961222" {
-		theme["user_color2"] = num("-12961222")
+	// White user colour (SkColor 0xFFFFFFFF as signed int32 = -1)
+	// with the neutral colour variant (2).
+	if v, ok := theme["user_color2"].(json.Number); !ok || v.String() != "-1" {
+		theme["user_color2"] = num("-1")
+		changed = true
+	}
+	if v, ok := theme["color_variant2"].(json.Number); !ok || v.String() != "2" {
+		theme["color_variant2"] = num("2")
 		changed = true
 	}
 	webprefs := getMap(getMap(root, "webkit"), "webprefs")
@@ -165,8 +174,11 @@ func syncProfileDefaults(profile string) {
 
 	// --- theme + new-tab override registration ---
 	extTheme := getMap(getMap(root, "extensions"), "theme")
-	if id, _ := extTheme["id"].(string); id == "" {
-		extTheme["id"] = themeExtensionID
+	// The user colour only takes effect with this id (what the
+	// customize UI writes on click); the theme extension id makes
+	// the browser drop the user-colour prefs.
+	if id, _ := extTheme["id"].(string); id != "user_color_theme_id" {
+		extTheme["id"] = "user_color_theme_id"
 		changed = true
 	}
 	fill(extTheme, "system_theme", num("0"))
@@ -189,7 +201,7 @@ func syncProfileDefaults(profile string) {
 		shortName, _ = tud["short_name"].(string)
 	}
 	if tud == nil || shortName == "" || shortName == "DuckDuckGo" {
-		dsp["template_url_data"] = map[string]interface{}{
+		google := map[string]interface{}{
 			"short_name":                  "Google",
 			"keyword":                     "google.com",
 			"url":                         "https://www.google.com/search?q={searchTerms}&hl=hu",
@@ -209,6 +221,19 @@ func syncProfileDefaults(profile string) {
 			"search_url_post_params":      "",
 			"suggestions_url_post_params": "",
 			"starter_pack_id":             num("0"),
+		}
+		dsp["template_url_data"] = google
+		// Mirror must match template exactly: on Windows/macOS the
+		// browser treats a template/mirror mismatch as tampering
+		// and resets the default search engine (fallback DuckDuckGo).
+		mirror := make(map[string]interface{}, len(google))
+		for k, v := range google {
+			mirror[k] = v
+		}
+		dsp["mirrored_template_url_data"] = mirror
+		// Old engine guid must go, the browser stamps a fresh one.
+		if dspGuid := getMap(root, "default_search_provider"); dspGuid != nil {
+			delete(dspGuid, "guid")
 		}
 		changed = true
 	}

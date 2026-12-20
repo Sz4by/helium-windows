@@ -43,32 +43,27 @@ const (
 	wmNCLButtonD = 0x00A1
 )
 
-type state int
-
-const (
-	stWorking state = iota
-	stRunning       // browser running, ask retry
-	stDone
-	stError
-	stConfirmUninstall
-)
-
 type app struct {
-	// mu guards percent/status/errText: the install goroutine writes
-	// them, the window thread reads them on wmApp* messages. No raw
-	// pointers cross threads via PostMessage (GC could free them).
+	// mu guards model: the install goroutine updates it through the
+	// state machine, the window thread paints a consistent snapshot.
+	// State, percent, status and error text therefore always agree:
+	// buttons can never show with a missing status, and retry hides
+	// the buttons in the same snapshot that restores the status.
 	mu        sync.Mutex
 	hwnd      uintptr
 	p         paths
 	uninstall bool
-	st        state
-	percent   int
-	status    string
-	errText   string
+	model     uiModel
 	hover     int // button index or -1
 	logoDC    uintptr
 	logoBmp   uintptr
 	logoSize  int
+}
+
+func (a *app) snapshot() uiModel {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.model
 }
 
 var theApp *app
@@ -88,43 +83,22 @@ type button struct {
 }
 
 func (a *app) buttons() []button {
-	center := func(labels ...button) []button {
-		total := 0
-		for _, b := range labels {
-			total += b.r.w + 14
-		}
-		total -= 14
-		x := (winW - total) / 2
-		for i := range labels {
-			labels[i].r.x = x
-			labels[i].r.y = 438
-			labels[i].r.h = 46
-			x += labels[i].r.w + 14
-		}
-		return labels
+	defs := a.snapshot().buttons() // nil while working: no buttons
+	if len(defs) == 0 {
+		return nil
 	}
-	switch a.st {
-	case stDone:
-		if a.uninstall {
-			return center(button{label: "Bezárás", r: rect{w: 180}, id: "close", primary: true})
-		}
-		return center(
-			button{label: "VANTA indítása", r: rect{w: 220}, id: "launch", primary: true},
-			button{label: "Bezárás", r: rect{w: 160}, id: "close"})
-	case stRunning:
-		return center(
-			button{label: "Ismét", r: rect{w: 180}, id: "retry", primary: true},
-			button{label: "Bezárás", r: rect{w: 160}, id: "close"})
-	case stError:
-		return center(
-			button{label: "Ismét", r: rect{w: 180}, id: "retry", primary: true},
-			button{label: "Bezárás", r: rect{w: 160}, id: "close"})
-	case stConfirmUninstall:
-		return center(
-			button{label: "Eltávolítás", r: rect{w: 200}, id: "uninstall", primary: true},
-			button{label: "Mégse", r: rect{w: 160}, id: "close"})
+	total := 0
+	for _, d := range defs {
+		total += d.Width + 14
 	}
-	return nil
+	total -= 14
+	x := (winW - total) / 2
+	out := make([]button, 0, len(defs))
+	for _, d := range defs {
+		out = append(out, button{label: d.Label, r: rect{x, 438, d.Width, 46}, id: d.ID, primary: d.Primary})
+		x += d.Width + 14
+	}
+	return out
 }
 
 func closeRect() rect { return rect{winW - 52, 14, 38, 38} }
@@ -230,9 +204,8 @@ func (a *app) makeLogoDC() {
 }
 
 func (a *app) paint(dc uintptr) {
-	a.mu.Lock()
-	percent, status, errText := a.percent, a.status, a.errText
-	a.mu.Unlock()
+	m := a.snapshot()
+	percent := m.Percent
 	black := rgb(5, 5, 6)
 	white := rgb(255, 255, 255)
 	gray := rgb(168, 168, 175)
@@ -244,7 +217,7 @@ func (a *app) paint(dc uintptr) {
 	// close X (dimmed/disabled while installing)
 	cr := closeRect()
 	xColor := gray
-	if a.st == stWorking {
+	if m.State == uiWorking {
 		xColor = rgb(64, 64, 70)
 	}
 	drawText(dc, "✕", cr, 17, false, xColor, true)
@@ -275,30 +248,20 @@ func (a *app) paint(dc uintptr) {
 			rect{0, 282, winW, 26}, 14, false, rgb(120, 120, 128), true)
 	}
 
-	// status / message
-	msg := status
-	if a.st == stRunning {
-		msg = "A VANTA (vagy a régi Villám Kiwi) még fut.\nZárd be teljesen a böngészőt, utána nyomd meg az Ismét gombot.\nA profilod, beállításaid és szűrőid megmaradnak."
-	} else if a.st == stError {
-		msg = errText
-	} else if a.st == stDone && !a.uninstall {
-		msg = "VANTA kész. A profilod és beállításaid megmaradtak."
+	// status / message: state machine guarantees non-empty text
+	msg := m.message()
+	if m.State == uiDone && !a.uninstall {
 		if _, err := os.Stat(a.p.OldDir); err == nil {
-			// Old pinned taskbar shortcut would still start the old
-			// browser/profile (native new tab, DuckDuckGo); the launch
-			// button always starts the new Vanta.exe.
 			msg += "\nHa a tálcán régi Villám Kiwi ikon van, azt töröld — az a régit indítaná."
 		}
 		if runningBrowser(a.p) != "" {
 			msg += "\nFigyelem: egy böngésző még fut — zárd be, és a VANTA indítása gombbal indítsd az újat."
 		}
-	} else if a.st == stConfirmUninstall {
-		msg = "Eltávolítod a VANTA böngészőt?\nA profilod, beállításaid és szűrőid megmaradnak."
 	}
-	drawText(dc, msg, rect{70, 322, winW - 140, 66}, 16, false, white, true)
+	drawText(dc, msg, rect{70, 316, winW - 140, 74}, 16, false, white, true)
 
 	// progress bar (hidden on confirm)
-	if a.st != stConfirmUninstall {
+	if m.State != uiConfirmUninstall {
 		track := rect{90, 398, winW - 180, 8}
 		roundRect(dc, track, 8, rgb(30, 30, 34), rgb(30, 30, 34))
 		fw := track.w * percent / 100
@@ -332,37 +295,38 @@ func (a *app) invalidate() {
 
 // startWork runs the install on its own goroutine; the window thread
 // only pumps messages and paints, so the window never ghosts/fades.
+// Entering working state hides the buttons and restores the status in
+// one locked snapshot, repainted immediately.
 func (a *app) startWork() {
-	a.st = stWorking
 	a.mu.Lock()
-	a.percent = 0
-	if a.uninstall {
-		a.status = "Eltávolítás…"
-	} else {
-		a.status = installSteps[0]
-	}
+	gen, ok := a.model.beginWork()
 	a.mu.Unlock()
+	if !ok {
+		return // already installing: double Ismét click starts nothing
+	}
+	a.hover = -1
 	a.invalidate()
+	proc(user32, "UpdateWindow").Call(a.hwnd) // buttons gone NOW, not next tick
 	go func() {
 		lastPercent, lastStatus := -1, ""
 		var lastPost time.Time
 		prog := func(percent int, status string) {
 			a.mu.Lock()
-			a.percent, a.status = percent, status
+			applied := a.model.progress(gen, percent, status)
 			a.mu.Unlock()
-			// Throttle repaints: percent/status change or 80 ms.
+			if !applied {
+				return
+			}
 			if percent == lastPercent && status == lastStatus &&
 				time.Since(lastPost) < 80*time.Millisecond {
 				return
 			}
 			lastPercent, lastStatus, lastPost = percent, status, time.Now()
-			proc(user32, "PostMessageW").Call(a.hwnd, wmAppProg, 0, 0)
+			proc(user32, "PostMessageW").Call(a.hwnd, wmAppProg, uintptr(gen), 0)
 		}
-		if !a.uninstall {
-			if runningBrowser(a.p) != "" {
-				proc(user32, "PostMessageW").Call(a.hwnd, wmAppRunning, 0, 0)
-				return
-			}
+		if !a.uninstall && runningBrowser(a.p) != "" {
+			proc(user32, "PostMessageW").Call(a.hwnd, wmAppRunning, uintptr(gen), 0)
+			return
 		}
 		var err error
 		if a.uninstall {
@@ -372,12 +336,15 @@ func (a *app) startWork() {
 		}
 		if err != nil {
 			a.mu.Lock()
-			a.errText = "Hiba történt: " + err.Error() + "\nA telepítés félbemaradhatott — nyomd meg az Ismét gombot."
+			a.model.fail(gen, err)
 			a.mu.Unlock()
-			proc(user32, "PostMessageW").Call(a.hwnd, wmAppError, 0, 0)
+			proc(user32, "PostMessageW").Call(a.hwnd, wmAppError, uintptr(gen), 0)
 			return
 		}
-		proc(user32, "PostMessageW").Call(a.hwnd, wmAppDone, 0, 0)
+		a.mu.Lock()
+		a.model.finish(gen)
+		a.mu.Unlock()
+		proc(user32, "PostMessageW").Call(a.hwnd, wmAppDone, uintptr(gen), 0)
 	}()
 }
 
@@ -398,22 +365,16 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		proc(gdi32, "DeleteDC").Call(memDC)
 		proc(user32, "EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps[0])))
 		return 0
-	case wmAppProg:
-		a.invalidate()
-		return 0
-	case wmAppDone:
-		a.st = stDone
-		a.mu.Lock()
-		a.percent = 100
-		a.mu.Unlock()
-		a.invalidate()
-		return 0
-	case wmAppRunning:
-		a.st = stRunning
-		a.invalidate()
-		return 0
-	case wmAppError:
-		a.st = stError
+	case wmAppProg, wmAppDone, wmAppRunning, wmAppError:
+		// Model already transitioned under mu by the goroutine (or is
+		// being updated by progress); stale generations are dropped
+		// inside the state machine. Just repaint the snapshot.
+		if msg == wmAppRunning {
+			a.mu.Lock()
+			a.model.markRunning(int(wParam))
+			a.mu.Unlock()
+		}
+		a.hover = -1
 		a.invalidate()
 		return 0
 	case wmMouseMove:
@@ -424,7 +385,7 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				hover = i
 			}
 		}
-		if closeRect().contains(x, y) && a.st != stWorking {
+		if closeRect().contains(x, y) && a.snapshot().canClose() {
 			hover = 99
 		}
 		if hover != a.hover {
@@ -441,7 +402,7 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmLButtonDn:
 		x, y := int(int16(lParam)), int(int16(lParam>>16))
 		if closeRect().contains(x, y) {
-			if a.st != stWorking {
+			if a.snapshot().canClose() {
 				proc(user32, "DestroyWindow").Call(hwnd)
 			}
 			return 0 // X disabled while installing: never kill mid-install
@@ -473,7 +434,7 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmClose:
-		if a.st == stWorking {
+		if !a.snapshot().canClose() {
 			return 0 // Alt+F4 disabled while installing
 		}
 		proc(user32, "DestroyWindow").Call(hwnd)
@@ -492,7 +453,7 @@ func runGUI(uninstall bool) int {
 	// GetMessage waits on the wrong queue: the window stops
 	// repainting and Windows fades it out as "not responding".
 	runtime.LockOSThread()
-	a := &app{p: windowsPaths(), uninstall: uninstall, hover: -1}
+	a := &app{p: windowsPaths(), uninstall: uninstall, hover: -1, model: newUIModel(uninstall)}
 	theApp = a
 	a.makeLogoDC()
 
@@ -541,8 +502,7 @@ func runGUI(uninstall bool) int {
 	proc(user32, "SetForegroundWindow").Call(hwnd)
 
 	if uninstall {
-		a.st = stConfirmUninstall
-		a.invalidate()
+		a.invalidate() // model already in confirm state
 	} else {
 		a.startWork()
 	}
