@@ -39,9 +39,16 @@ shutil.copy(os.path.join(ROOT, 'src', 'ntp.html'),
 # Theme polish (same key/ID, monochrome)
 theme_manifest = os.path.join(ext_root, 'VantaTheme', 'manifest.json')
 tm = json.load(open(theme_manifest))
-tm['theme']['colors'].update({'toolbar': [18,18,18], 'omnibox_background': [34,34,34],
-    'button_background': [36,36,36], 'frame': [12,12,12], 'frame_inactive': [20,20,20]})
-tm['version'] = '1.3'
+# Black frame (user choice 2026-12-20: black frame, blue accent);
+# proven in build/black-exp p-themeblack: frame #000000, toolbar #050505.
+tm['theme']['colors'].update({'toolbar': [5,5,5], 'omnibox_background': [16,16,16],
+    'button_background': [255,255,255], 'frame': [0,0,0], 'frame_inactive': [8,8,8],
+    'frame_incognito': [0,0,0], 'frame_incognito_inactive': [8,8,8],
+    'ntp_background': [0,0,0], 'ntp_header': [5,5,5],
+    'tab_background_text': [255,255,255], 'tab_background_text_inactive': [255,255,255],
+    'tab_background': [0,0,0], 'background_tab': [0,0,0]})
+tm['theme'].setdefault('tints', {}).update({'frame': [0,0,0.0], 'background_tab': [0,0,0.0]})
+tm['version'] = '1.4'
 tm['name'] = 'VANTA Monochrome'
 tm['homepage_url'] = 'https://szaby.pages.dev/'
 json.dump(tm, open(theme_manifest, 'w'), indent=1)

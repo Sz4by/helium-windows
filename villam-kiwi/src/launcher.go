@@ -69,20 +69,21 @@ func main() {
 	root := filepath.Dir(exe)
 	browser := filepath.Join(root, "Browser", "VantaBrowser.exe")
 	profile := filepath.Join(root, "Profile")
-	// uBlock Origin is embedded in the browser engine; the new tab (with
-	// the QR dark-mode fix) loads here. The VantaTheme extension is
-	// deliberately NOT loaded: loading it reactivates the theme and the
-	// browser drops the white/grey user-colour prefs, bringing back the
-	// blue/lavender accent. Colours come from browser.theme prefs
-	// (sync.go): white user colour + neutral variant. Bitwarden is deliberately NOT loaded by default: measured on
-	// the same engine version it costs roughly 0.4s of startup and about
-	// 200 MB RAM (58 MB extension, 3.5 MB background script + WASM), while
-	// theme + new tab together are within measurement noise. Password
-	// sessions use the separate "Bitwarden bekapcsolasa.exe" launcher (or
-	// --bitwarden), same pattern as AdGuard. The browser must be fully
-	// closed before switching, otherwise the running process keeps the
-	// extension set it started with.
+	// uBlock Origin is embedded in the browser engine; the black
+	// frame theme and the new tab (with the QR dark-mode fix) load
+	// here. User choice 2026-12-20: black frame with the default
+	// blue/lavender accent, instead of the light accent with the
+	// grey-teal frame. Bitwarden is deliberately NOT loaded by
+	// default: measured on the same engine version it costs roughly
+	// 0.4s of startup and about 200 MB RAM (58 MB extension, 3.5 MB
+	// background script + WASM), while theme + new tab together are
+	// within measurement noise. Password sessions use the separate
+	// "Bitwarden bekapcsolasa.exe" launcher (or --bitwarden), same
+	// pattern as AdGuard. The browser must be fully closed before
+	// switching, otherwise the running process keeps the extension
+	// set it started with.
 	exts := []string{
+		filepath.Join(root, "Extensions", "VantaTheme"),
 		filepath.Join(root, "Extensions", "VantaNTP"),
 	}
 	exeName := strings.ToLower(filepath.Base(exe))

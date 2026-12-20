@@ -24,14 +24,14 @@ const prefs = {
   browser: {
     check_default_browser: false,
     has_seen_welcome_page: true,
-    theme: { color_scheme2: 2, is_grayscale2: false, follows_system_colors: false, user_color2: -1, color_variant2: 2 },
+    theme: { color_scheme2: 2, is_grayscale2: true, follows_system_colors: false }, // black frame theme, blue accent (user choice 2026-12-20)
   },
   // Dark mode darkens web pages too (Chromium auto-dark for light-only
   // sites); the launcher keeps this in sync with the appearance setting.
   webkit: { webprefs: { force_dark_mode_enabled: true } },
   net: { network_prediction_options: 0, compression_dictionary_transport_enabled: true },
   dns_over_https: { mode: 'secure', templates: 'https://SAJAT-DNS-HOSTNAME/dns-query' },
-  extensions: { theme: { id: 'user_color_theme_id', system_theme: 0 } },
+  extensions: { theme: { id: themeId, system_theme: 0 } },
   homepage: 'https://szaby.pages.dev/',
   homepage_is_newtabpage: false,
   show_home_button: true,

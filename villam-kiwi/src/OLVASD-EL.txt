@@ -44,10 +44,9 @@ Mi van benne?
   Bekapcsolás: "AdGuard bekapcsolasa.exe" indítása.
   (Első AdGuard-indításkor megnyílik az AdGuard üdvözlő oldala.)
   A beállítás-mentésed a Szurok mappában importálható.
-- Modern fekete-fehér VANTA kinézet, sötét mód, világos
-  szürke kiemelő színnel a kapcsolókon, gombokon és
-  linkeken (nem kék/lila). A böngészőmotor színrendszere
-  miatt a kiemelés halvány szürke, nem tisztán fehér. Induláskor az ablak kb. egy
+- Modern VANTA kinézet, sötét mód, igazi fekete kerettel
+  és eszköztárral, kék/lila kiemelő színnel a kapcsolókon,
+  gombokon és linkeken. Induláskor az ablak kb. egy
   másodperc múlva jelenik meg a saját VANTA újlappal: az
   indító előbb háttérben elindítja a böngészőt, hogy az első
   lap is a saját újlap legyen, ne a beépített.

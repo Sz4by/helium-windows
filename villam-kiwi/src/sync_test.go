@@ -47,7 +47,8 @@ func get(root map[string]interface{}, keys ...string) interface{} {
 }
 
 // The user's migrated profile: sparse prefs, no search provider,
-// no homepage/helium/session, empty theme id, blue accent default.
+// no homepage/helium/session, empty theme id. Black frame theme
+// forced (user choice 2026-12-20: black frame, blue accent).
 func TestSparseProfileGetsDefaults(t *testing.T) {
 	profile := t.TempDir()
 	path := writePrefs(t, profile, `{
@@ -73,10 +74,9 @@ func TestSparseProfileGetsDefaults(t *testing.T) {
 		{[]string{"ntp", "shortcuts_visible"}, false},
 		{[]string{"browser", "check_default_browser"}, false},
 		{[]string{"profile", "name"}, "VANTA"},
-		{[]string{"extensions", "theme", "id"}, "user_color_theme_id"},
-		{[]string{"browser", "theme", "is_grayscale2"}, false},
+		{[]string{"extensions", "theme", "id"}, "onoepoolmacfbajgnbkdmlaeaifddmfp"},
+		{[]string{"browser", "theme", "is_grayscale2"}, true},
 		{[]string{"browser", "theme", "follows_system_colors"}, false},
-		{[]string{"browser", "theme", "user_color2"}, float64(-1)},
 		{[]string{"webkit", "webprefs", "force_dark_mode_enabled"}, true},
 		{[]string{"profile", "content_settings", "exceptions", "popups", "https://mindjart.megnezed.com,*", "setting"}, float64(1)},
 	}
@@ -96,7 +96,7 @@ func TestSparseProfileGetsDefaults(t *testing.T) {
 }
 
 // Deliberate user settings survive; only DuckDuckGo/missing search
-// and the monochrome accent are forced.
+// and the black frame theme is forced.
 func TestDeliberateSettingsKept(t *testing.T) {
 	profile := t.TempDir()
 	path := writePrefs(t, profile, `{
@@ -156,21 +156,29 @@ func TestNoRewriteWhenUnchanged(t *testing.T) {
 	}
 }
 
-// Migrated profile with VantaNTP disabled, old path, inactive
-// override: sync must repair all three (native new tab + dead QR
-// fix on the user's PC, 2026-12-20).
+// Migrated profile with VantaNTP+VantaTheme disabled, old paths,
+// inactive override, white user-colour prefs: sync must repair all
+// (native new tab + dead QR fix + grey frame on the user's PC,
+// 2026-12-20; black frame chosen instead).
 func TestDisabledNtpExtensionRepaired(t *testing.T) {
 	profile := filepath.Join(t.TempDir(), "VANTA", "Profile")
 	path := writePrefs(t, profile, `{
-		"browser": {"theme": {"color_scheme2": 2}},
+		"browser": {"theme": {"color_scheme2": 2, "is_grayscale2": false, "user_color2": -1, "color_variant2": 2}},
 		"extensions": {
+			"theme": {"id": "user_color_theme_id"},
 			"chrome_url_overrides": {"newtab": [
 				{"active": false, "entry": "chrome-extension://knlffjnejkpglmicabokhnakelcemckg/ntp.html"}
 			]},
-			"settings": {"knlffjnejkpglmicabokhnakelcemckg": {
-				"state": 0, "disable_reasons": [1],
-				"path": "C:\\Users\\Szaby\\AppData\\Local\\VillamKiwi\\Extensions\\VantaNTP"
-			}}
+			"settings": {
+				"knlffjnejkpglmicabokhnakelcemckg": {
+					"state": 0, "disable_reasons": [1],
+					"path": "C:\\Users\\Szaby\\AppData\\Local\\VillamKiwi\\Extensions\\VantaNTP"
+				},
+				"onoepoolmacfbajgnbkdmlaeaifddmfp": {
+					"state": 0, "disable_reasons": [1],
+					"path": "C:\\Users\\Szaby\\AppData\\Local\\VillamKiwi\\Extensions\\VantaTheme"
+				}
+			}
 		}
 	}`)
 	syncProfileDefaults(profile)
@@ -185,6 +193,23 @@ func TestDisabledNtpExtensionRepaired(t *testing.T) {
 	}
 	if dr, _ := get(root, append(base, "disable_reasons")...).([]interface{}); len(dr) != 0 {
 		t.Errorf("disable_reasons not cleared: %v", dr)
+	}
+	tbase := []string{"extensions", "settings", "onoepoolmacfbajgnbkdmlaeaifddmfp"}
+	if got := get(root, append(tbase, "state")...); got != float64(1) {
+		t.Errorf("theme state = %v, want 1", got)
+	}
+	wantThemePath := filepath.Join(filepath.Dir(profile), "Extensions", "VantaTheme")
+	if got := get(root, append(tbase, "path")...); got != wantThemePath {
+		t.Errorf("theme path = %v, want %v", got, wantThemePath)
+	}
+	if got := get(root, "extensions", "theme", "id"); got != "onoepoolmacfbajgnbkdmlaeaifddmfp" {
+		t.Errorf("theme id = %v", got)
+	}
+	if got := get(root, "extensions", "theme", "pack"); got != wantThemePath {
+		t.Errorf("theme pack = %v, want %v", got, wantThemePath)
+	}
+	if got := get(root, "browser", "theme", "user_color2"); got != nil {
+		t.Errorf("user_color2 not removed: %v", got)
 	}
 	list, _ := get(root, "extensions", "chrome_url_overrides", "newtab").([]interface{})
 	if len(list) != 1 {

@@ -667,9 +667,10 @@ func patchInstalledProfile(p paths) error {
 		changed = true
 	}
 
-	// Monochrome accent (same winner combination as src/sync.go):
-	// grayscale off + white user colour + neutral variant +
-	// user_color_theme_id, otherwise toggles/buttons stay lavender.
+	// Black frame + blue/lavender accent (user choice 2026-12-20,
+	// same as src/sync.go): VantaTheme manifest paints frame
+	// #000000 / toolbar #050505, accent stays default lavender.
+	// User-colour prefs must go, they fight the theme.
 	theme := getMap(getMap(root, "browser"), "theme")
 	setIf := func(parent map[string]interface{}, key string, value interface{}) {
 		if parent[key] != value {
@@ -677,22 +678,33 @@ func patchInstalledProfile(p paths) error {
 			changed = true
 		}
 	}
-	setIf(theme, "is_grayscale2", false)
+	setIf(theme, "is_grayscale2", true)
 	setIf(theme, "follows_system_colors", false)
-	setIf(theme, "user_color2", num("-1"))
-	setIf(theme, "color_variant2", num("2"))
+	for _, k := range []string{"user_color2", "color_variant2"} {
+		if _, ok := theme[k]; ok {
+			delete(theme, k)
+			changed = true
+		}
+	}
 	if _, ok := theme["color_scheme2"]; !ok {
 		theme["color_scheme2"] = num("2")
 		changed = true
 	}
+	const themeExtensionID = "onoepoolmacfbajgnbkdmlaeaifddmfp"
 	extTheme := getMap(getMap(root, "extensions"), "theme")
-	setIf(extTheme, "id", "user_color_theme_id")
+	setIf(extTheme, "id", themeExtensionID)
+	setIf(extTheme, "pack", filepath.Join(p.InstallDir, "Extensions", "VantaTheme"))
+	if _, ok := extTheme["system_theme"]; !ok {
+		extTheme["system_theme"] = num("0")
+		changed = true
+	}
 
-	// VANTA new tab + QR fix reliability (same repair as src/sync.go):
-	// force the newtab override active and the VantaNTP registration
-	// enabled with the current install path. A migrated profile can
-	// carry it disabled or pointing at the old folder, which kills
-	// both the custom new tab and the QR content script.
+	// VANTA theme + new tab + QR fix reliability (same repair as
+	// src/sync.go): force the newtab override active and both
+	// extension registrations enabled with the current install
+	// path. A migrated profile can carry them disabled or pointing
+	// at the old folder, which kills the black frame, the custom
+	// new tab and the QR content script.
 	const ntpExtensionID = "knlffjnejkpglmicabokhnakelcemckg"
 	overrides := getMap(getMap(root, "extensions"), "chrome_url_overrides")
 	wantEntry := "chrome-extension://" + ntpExtensionID + "/ntp.html"
@@ -712,28 +724,33 @@ func patchInstalledProfile(p paths) error {
 		changed = true
 	}
 	settings := getMap(getMap(root, "extensions"), "settings")
-	ntpSettings, _ := settings[ntpExtensionID].(map[string]interface{})
-	if ntpSettings == nil {
-		ntpSettings = map[string]interface{}{}
-		settings[ntpExtensionID] = ntpSettings
-		changed = true
-	}
-	wantPath := filepath.Join(p.InstallDir, "Extensions", "VantaNTP")
-	if ntpSettings["path"] != wantPath {
-		ntpSettings["path"] = wantPath
-		changed = true
-	}
-	if v, _ := ntpSettings["state"].(json.Number); v.String() != "1" {
-		ntpSettings["state"] = num("1")
-		changed = true
-	}
-	if dr, _ := ntpSettings["disable_reasons"].([]interface{}); len(dr) > 0 {
-		ntpSettings["disable_reasons"] = []interface{}{}
-		changed = true
-	}
-	if _, ok := ntpSettings["location"]; !ok {
-		ntpSettings["location"] = num("8")
-		changed = true
+	for _, ext := range []struct{ id, dir string }{
+		{themeExtensionID, "VantaTheme"},
+		{ntpExtensionID, "VantaNTP"},
+	} {
+		st, _ := settings[ext.id].(map[string]interface{})
+		if st == nil {
+			st = map[string]interface{}{}
+			settings[ext.id] = st
+			changed = true
+		}
+		wantPath := filepath.Join(p.InstallDir, "Extensions", ext.dir)
+		if st["path"] != wantPath {
+			st["path"] = wantPath
+			changed = true
+		}
+		if v, _ := st["state"].(json.Number); v.String() != "1" {
+			st["state"] = num("1")
+			changed = true
+		}
+		if dr, _ := st["disable_reasons"].([]interface{}); len(dr) > 0 {
+			st["disable_reasons"] = []interface{}{}
+			changed = true
+		}
+		if _, ok := st["location"]; !ok {
+			st["location"] = num("8")
+			changed = true
+		}
 	}
 
 	profilePrefs := getMap(root, "profile")

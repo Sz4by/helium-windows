@@ -60,8 +60,8 @@ const ntpExtensionID = "knlffjnejkpglmicabokhnakelcemckg"
 //   - Only missing values are filled in; deliberate user settings
 //     are never overwritten. Two exceptions the user explicitly
 //     asked for: Google search replaces a missing/DuckDuckGo
-//     default, and the accent colour is forced monochrome
-//     (grayscale + grey user colour, no blue highlights).
+//     default, and the black frame theme is forced (user choice
+//     2026-12-20: black frame, blue/lavender accent).
 //   - Web pages follow the appearance: dark mode darkens light-only
 //     sites (force_dark_mode_enabled), light mode keeps pages
 //     original. Appearance is browser.theme.color_scheme2
@@ -121,31 +121,26 @@ func syncProfileDefaults(profile string) {
 			dark = true
 		}
 	}
-	// Monochrome accent, measured on Linux same-version (accent-exp):
-	// the baseline grayscale scheme's primary is lavender #bac3ff and
-	// is_grayscale2=true overrides any user colour back to lavender.
-	// The working combination is grayscale OFF + white user colour +
-	// neutral variant + extensions.theme.id="user_color_theme_id"
-	// (below): toggles/buttons/links become light grey #b8cacd
-	// instead of blue/lavender. Pure white is not reachable through
-	// prefs (Material neutral primary is fixed tone 80/chroma 12).
-	if v, ok := theme["is_grayscale2"].(bool); !ok || v {
-		theme["is_grayscale2"] = false
+	// Black frame + blue/lavender accent (user choice 2026-12-20,
+	// black-exp p-themeblack): the VantaTheme extension manifest
+	// paints frame #000000 / toolbar #050505, and the accent stays
+	// the browser default lavender #bac3ff. The previous white
+	// user-colour combination gave a light accent but a grey-teal
+	// frame; the user picked the black frame instead. User-colour
+	// prefs must go, otherwise they fight the theme.
+	if v, ok := theme["is_grayscale2"].(bool); !ok || !v {
+		theme["is_grayscale2"] = true
 		changed = true
 	}
 	if v, ok := theme["follows_system_colors"].(bool); !ok || v {
 		theme["follows_system_colors"] = false
 		changed = true
 	}
-	// White user colour (SkColor 0xFFFFFFFF as signed int32 = -1)
-	// with the neutral colour variant (2).
-	if v, ok := theme["user_color2"].(json.Number); !ok || v.String() != "-1" {
-		theme["user_color2"] = num("-1")
-		changed = true
-	}
-	if v, ok := theme["color_variant2"].(json.Number); !ok || v.String() != "2" {
-		theme["color_variant2"] = num("2")
-		changed = true
+	for _, k := range []string{"user_color2", "color_variant2"} {
+		if _, ok := theme[k]; ok {
+			delete(theme, k)
+			changed = true
+		}
 	}
 	webprefs := getMap(getMap(root, "webkit"), "webprefs")
 	if current, ok := webprefs["force_dark_mode_enabled"].(bool); !ok || current != dark {
@@ -174,11 +169,17 @@ func syncProfileDefaults(profile string) {
 
 	// --- theme + new-tab override registration ---
 	extTheme := getMap(getMap(root, "extensions"), "theme")
-	// The user colour only takes effect with this id (what the
-	// customize UI writes on click); the theme extension id makes
-	// the browser drop the user-colour prefs.
-	if id, _ := extTheme["id"].(string); id != "user_color_theme_id" {
-		extTheme["id"] = "user_color_theme_id"
+	// The VantaTheme extension paints the black frame; its id must
+	// be the active theme (not user_color_theme_id, which gave the
+	// grey-teal frame) and pack must point at the current install
+	// folder so a migrated profile lands it.
+	if id, _ := extTheme["id"].(string); id != themeExtensionID {
+		extTheme["id"] = themeExtensionID
+		changed = true
+	}
+	wantPack := filepath.Join(filepath.Dir(profile), "Extensions", "VantaTheme")
+	if extTheme["pack"] != wantPack {
+		extTheme["pack"] = wantPack
 		changed = true
 	}
 	fill(extTheme, "system_theme", num("0"))
@@ -201,35 +202,40 @@ func syncProfileDefaults(profile string) {
 		}
 		changed = true
 	}
-	// Repair the VantaNTP extension registration: a migrated profile
-	// can carry it disabled or pointing at the old install folder,
-	// which silently kills both the new tab override and the QR
-	// content script (user screenshots 2026-12-20: native new tab,
-	// inverted Discord QR). The launcher loads it from
-	// <root>\Extensions\VantaNTP; profile is <root>\Profile.
+	// Repair the VantaTheme + VantaNTP registrations: a migrated
+	// profile can carry them disabled or pointing at the old install
+	// folder, which silently kills the black frame, the new tab
+	// override and the QR content script (user screenshots
+	// 2026-12-20). The launcher loads them from
+	// <root>\Extensions\...; profile is <root>\Profile.
 	settings := getMap(getMap(root, "extensions"), "settings")
-	ntpSettings, _ := settings[ntpExtensionID].(map[string]interface{})
-	if ntpSettings == nil {
-		ntpSettings = map[string]interface{}{}
-		settings[ntpExtensionID] = ntpSettings
-		changed = true
-	}
-	wantPath := filepath.Join(filepath.Dir(profile), "Extensions", "VantaNTP")
-	if ntpSettings["path"] != wantPath {
-		ntpSettings["path"] = wantPath
-		changed = true
-	}
-	if v, _ := ntpSettings["state"].(json.Number); v.String() != "1" {
-		ntpSettings["state"] = num("1") // enabled
-		changed = true
-	}
-	if dr, _ := ntpSettings["disable_reasons"].([]interface{}); len(dr) > 0 {
-		ntpSettings["disable_reasons"] = []interface{}{}
-		changed = true
-	}
-	if _, ok := ntpSettings["location"]; !ok {
-		ntpSettings["location"] = num("8") // command line
-		changed = true
+	for _, ext := range []struct{ id, dir string }{
+		{themeExtensionID, "VantaTheme"},
+		{ntpExtensionID, "VantaNTP"},
+	} {
+		st, _ := settings[ext.id].(map[string]interface{})
+		if st == nil {
+			st = map[string]interface{}{}
+			settings[ext.id] = st
+			changed = true
+		}
+		wantPath := filepath.Join(filepath.Dir(profile), "Extensions", ext.dir)
+		if st["path"] != wantPath {
+			st["path"] = wantPath
+			changed = true
+		}
+		if v, _ := st["state"].(json.Number); v.String() != "1" {
+			st["state"] = num("1") // enabled
+			changed = true
+		}
+		if dr, _ := st["disable_reasons"].([]interface{}); len(dr) > 0 {
+			st["disable_reasons"] = []interface{}{}
+			changed = true
+		}
+		if _, ok := st["location"]; !ok {
+			st["location"] = num("8") // command line
+			changed = true
+		}
 	}
 
 	// --- Google search (missing or DuckDuckGo only) ---
