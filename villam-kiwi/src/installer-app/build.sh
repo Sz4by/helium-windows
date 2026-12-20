@@ -23,6 +23,6 @@ if [ ! -f rsrc.syso ]; then
   GOPATH="${GOPATH:-$HOME/go}" GOPROXY=off go run github.com/akavel/rsrc@v0.10.2 -ico Vanta.ico -o rsrc.syso
 fi
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
-  -ldflags "-H windowsgui -s -w" -o ../../../your_files/VANTA-Setup.exe .
-ls -la ../../../your_files/VANTA-Setup.exe
-sha256sum ../../../your_files/VANTA-Setup.exe
+  -ldflags "-H windowsgui -s -w" -o ../../../../your_files/VANTA-Setup.exe .
+ls -la ../../../../your_files/VANTA-Setup.exe
+sha256sum ../../../../your_files/VANTA-Setup.exe
