@@ -1,4 +1,4 @@
-<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>VANTA</title>
+<!doctype html><html lang="hu"><head><meta charset="utf-8"><meta name="color-scheme" content="dark light"><title>VANTA</title>
 <!-- Preconnect to the tile/search destinations so a click does not wait
      for DNS + TLS handshake. No page content is downloaded in advance. -->
 <link rel="preconnect" href="https://www.google.com">
@@ -39,6 +39,19 @@ button:hover{opacity:.88}button:active{transform:scale(.97)}
 .tile:hover{transform:translateY(-3px);background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.35)}
 .tile .ic{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;
  background:rgba(255,255,255,.10);font-size:19px;font-weight:700}
+@media(prefers-color-scheme:light){
+body{color:#111;background:radial-gradient(900px 520px at 50% -10%,#ffffff 0%,#f4f4f4 55%,#ececec 100%)}
+.sub{color:#555}
+.search{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.14);box-shadow:0 14px 36px rgba(0,0,0,.10)}
+.search:focus-within{border-color:rgba(0,0,0,.55);background:rgba(0,0,0,.06);box-shadow:0 14px 36px rgba(0,0,0,.10),0 0 0 4px rgba(0,0,0,.06)}
+.search svg{stroke:#111}
+input{color:#111}input::placeholder{color:#777}
+button{background:#111;color:#fff}
+.tile{color:#111;background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.10)}
+.tile:hover{background:rgba(0,0,0,.08);border-color:rgba(0,0,0,.35)}
+.tile .ic{background:rgba(0,0,0,.08)}
+.logo{box-shadow:0 18px 44px rgba(0,0,0,.25),0 0 0 1px rgba(0,0,0,.08)}
+}
 @media(max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(120px,150px))}h1{font-size:28px}}
 </style></head>
 <body>

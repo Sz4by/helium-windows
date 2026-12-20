@@ -150,6 +150,127 @@ function Patch-VillamPak($path) {
     $bw.Dispose(); $ms.Dispose()
 }
 
+function Patch-VantaNtpPak($path) {
+    # Built-in VANTA new tab (mirror of src/ntp_patch.py): replace the
+    # native NTP HTML resource (<ntp-app>) in resources.pak with the
+    # tiled VANTA page, so engine updates keep the built-in start
+    # screen instead of reverting to the native one.
+    $html = @'
+<!doctype html>
+<!-- VANTA-BUILTIN-NTP -->
+<html lang="hu"><head><meta charset="utf-8"><title>VANTA</title>
+<meta name="color-scheme" content="dark light">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#fff;font-family:"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 20px;
+ background:radial-gradient(900px 520px at 50% -10%,#161616 0%,#050505 55%,#000 100%)}
+.logo{width:104px;height:104px;border-radius:28px;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;
+ font-size:64px;font-weight:800;box-shadow:0 18px 44px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.14)}
+h1{font-size:34px;font-weight:650;letter-spacing:.4px;margin:20px 0 6px}
+.sub{color:#a8a8a8;font-size:14px;margin:0 0 30px}
+form{width:min(680px,92vw)}
+.search{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 24px;border-radius:999px;
+ background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+ box-shadow:0 14px 36px rgba(0,0,0,.45)}
+input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font-size:17px;padding:12px 0}
+input::placeholder{color:#9a9a9a}
+button{flex:none;border:0;cursor:pointer;border-radius:999px;padding:12px 24px;font-size:15px;font-weight:600;background:#fff;color:#0a0a0a}
+.tiles{margin-top:34px;display:grid;grid-template-columns:repeat(4,minmax(104px,132px));gap:14px;justify-content:center}
+.tile{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 10px 16px;border-radius:20px;
+ color:#fff;text-decoration:none;font-size:14px;font-weight:550;
+ background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10)}
+.tile:hover{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.35)}
+.tile .ic{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;
+ background:rgba(255,255,255,.10);font-size:19px;font-weight:700}
+@media(prefers-color-scheme:light){
+body{color:#111;background:radial-gradient(900px 520px at 50% -10%,#ffffff 0%,#f4f4f4 55%,#ececec 100%)}
+.sub{color:#555}
+.search{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.14);box-shadow:0 14px 36px rgba(0,0,0,.10)}
+input{color:#111}input::placeholder{color:#777}
+button{background:#111;color:#fff}
+.tile{color:#111;background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.10)}
+.tile:hover{background:rgba(0,0,0,.08);border-color:rgba(0,0,0,.35)}
+.tile .ic{background:rgba(0,0,0,.08)}
+}
+@media(max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(120px,150px))}h1{font-size:28px}}
+</style></head>
+<body>
+<div class="logo">V</div>
+<h1>VANTA</h1>
+<p class="sub">Gyors, tiszta, reklámmentes</p>
+<form action="https://www.google.com/search" method="get">
+ <div class="search">
+  <input name="q" placeholder="Keresés Google-lal vagy webcím" autofocus autocomplete="off">
+  <input type="hidden" name="hl" value="hu">
+  <button type="submit">Keresés</button>
+ </div>
+</form>
+<div class="tiles">
+ <a class="tile" href="https://szaby.pages.dev/"><span class="ic">S</span>Szaby</a>
+ <a class="tile" href="https://www.youtube.com/"><span class="ic">&#9654;</span>YouTube</a>
+ <a class="tile" href="https://netmozi.com/"><span class="ic">N</span>NetMozi</a>
+ <a class="tile" href="villam://settings/"><span class="ic">&#9881;</span>Beállítások</a>
+</div>
+</body></html>
+'@
+    $data = [IO.File]::ReadAllBytes($path)
+    $rc = [BitConverter]::ToUInt16($data, 8)
+    $ac = [BitConverter]::ToUInt16($data, 10)
+    $ids = New-Object 'System.Collections.Generic.List[int]'
+    $offs = New-Object 'System.Collections.Generic.List[int]'
+    for ($i = 0; $i -le $rc; $i++) {
+        $ids.Add([BitConverter]::ToUInt16($data, 12 + 6 * $i))
+        $offs.Add([BitConverter]::ToUInt32($data, 14 + 6 * $i))
+    }
+    $aliasStart = 12 + 6 * ($rc + 1)
+    $resources = New-Object 'System.Collections.Generic.List[byte[]]'
+    $utf8 = [Text.Encoding]::UTF8
+    $hits = 0
+    for ($i = 0; $i -lt $rc; $i++) {
+        $len = $offs[$i + 1] - $offs[$i]
+        $raw = New-Object byte[] $len
+        [Array]::Copy($data, $offs[$i], $raw, 0, $len)
+        if ($len -gt 3 -and $raw[0] -eq 0x1f -and $raw[1] -eq 0x8b) {
+            try {
+                $msIn = New-Object IO.MemoryStream(,$raw)
+                $gz = New-Object IO.Compression.GZipStream($msIn, [IO.Compression.CompressionMode]::Decompress)
+                $msOut = New-Object IO.MemoryStream
+                $gz.CopyTo($msOut); $gz.Dispose()
+                $text = $utf8.GetString($msOut.ToArray())
+                if ($text.Contains('VANTA-BUILTIN-NTP')) { $hits++ }
+                elseif ($text.Contains('<ntp-app>') -and $text.Contains('new_tab_page.js')) {
+                    $hits++
+                    $msHtml = New-Object IO.MemoryStream
+                    $gzOut = New-Object IO.Compression.GZipStream($msHtml, [IO.Compression.CompressionMode]::Compress)
+                    $htmlBytes = $utf8.GetBytes($html)
+                    $gzOut.Write($htmlBytes, 0, $htmlBytes.Length); $gzOut.Dispose()
+                    $raw = $msHtml.ToArray()
+                }
+            } catch {}
+        }
+        $resources.Add($raw)
+    }
+    if ($hits -ne 1) { throw "VANTA ujlap patch: native NTP resource hits=$hits" }
+    $headerSize = 12 + 6 * ($rc + 1) + 4 * $ac
+    $ms = New-Object IO.MemoryStream
+    $bw = New-Object IO.BinaryWriter($ms)
+    $bw.Write([uint32]5)
+    $bw.Write($data[4]); $bw.Write([byte]0); $bw.Write([byte]0); $bw.Write([byte]0)
+    $bw.Write([uint16]$rc); $bw.Write([uint16]$ac)
+    $offset = $headerSize
+    for ($i = 0; $i -lt $rc; $i++) {
+        $bw.Write([uint16]$ids[$i]); $bw.Write([uint32]$offset)
+        $offset += $resources[$i].Length
+    }
+    $bw.Write([uint16]0); $bw.Write([uint32]$offset)
+    $bw.Write($data, $aliasStart, 4 * $ac)
+    foreach ($raw in $resources) { $bw.Write($raw) }
+    $bw.Flush()
+    [IO.File]::WriteAllBytes($path, $ms.ToArray())
+    $bw.Dispose(); $ms.Dispose()
+}
+
 function Patch-VillamScheme($browserDir) {
     $dll = Join-Path $browserDir 'chrome.dll'
     [IO.File]::WriteAllBytes($dll, (Patch-VillamBytes ([IO.File]::ReadAllBytes($dll)) $true))
@@ -159,6 +280,7 @@ function Patch-VillamScheme($browserDir) {
     }
     Get-ChildItem (Join-Path $browserDir 'locales') -Filter '*.pak' |
         ForEach-Object { Patch-VillamPak $_.FullName }
+    Patch-VantaNtpPak (Join-Path $browserDir 'resources.pak')
 }
 
 Write-Host 'Legujabb stabil kiadas keresese...'

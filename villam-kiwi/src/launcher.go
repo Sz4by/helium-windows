@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -61,6 +60,57 @@ func setBelowNormalPriority(pid int) {
 	setPriorityClass.Call(handle, uintptr(belowNormalPriorityClass))
 }
 
+// writeSearchPolicy stamps the mandatory Google default-search
+// policy into HKCU before every start (same as the installer), so
+// the omnibox searches Google even though Windows resets externally
+// written search prefs (HMAC tracked pref, DuckDuckGo fallback).
+// HKCU policy needs no admin; failures are ignored.
+func writeSearchPolicy() {
+	advapi32 := syscall.NewLazyDLL("advapi32.dll")
+	regCreate := advapi32.NewProc("RegCreateKeyExW")
+	regSet := advapi32.NewProc("RegSetValueExW")
+	regClose := advapi32.NewProc("RegCloseKey")
+	const hkeyCurrentUser = uintptr(0x80000001)
+	const keyWrite = 0x20006
+	set := func(base, name string, value interface{}) {
+		subkey, err := syscall.UTF16PtrFromString(base)
+		if err != nil {
+			return
+		}
+		var key uintptr
+		r, _, _ := regCreate.Call(hkeyCurrentUser, uintptr(unsafe.Pointer(subkey)),
+			0, 0, 0, keyWrite, 0, uintptr(unsafe.Pointer(&key)), 0)
+		if r != 0 {
+			return
+		}
+		defer regClose.Call(key)
+		namePtr, err := syscall.UTF16PtrFromString(name)
+		if err != nil {
+			return
+		}
+		switch v := value.(type) {
+		case uint32:
+			regSet.Call(key, uintptr(unsafe.Pointer(namePtr)), 0, 4,
+				uintptr(unsafe.Pointer(&v)), 4)
+		case string:
+			u16, err := syscall.UTF16FromString(v)
+			if err != nil {
+				return
+			}
+			regSet.Call(key, uintptr(unsafe.Pointer(namePtr)), 0, 1,
+				uintptr(unsafe.Pointer(&u16[0])), uintptr(len(u16)*2))
+		}
+	}
+	for _, base := range []string{`Software\Policies\Chromium`, `Software\Policies\Helium`} {
+		set(base, "DefaultSearchProviderEnabled", uint32(1))
+		set(base, "DefaultSearchProviderName", "Google")
+		set(base, "DefaultSearchProviderKeyword", "google.com")
+		set(base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu")
+		set(base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu")
+		set(base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico")
+	}
+}
+
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -82,8 +132,12 @@ func main() {
 	// pattern as AdGuard. The browser must be fully closed before
 	// switching, otherwise the running process keeps the extension
 	// set it started with.
+	// VantaNTP always loads; the black VantaTheme only in dark mode
+	// (decided by syncProfileDefaults below, before start). In light
+	// mode the native light UI must show, otherwise the black theme
+	// forces dark even when the user picks Világos (user report
+	// 2026-12-20). Mode switches apply after a full restart.
 	exts := []string{
-		filepath.Join(root, "Extensions", "VantaTheme"),
 		filepath.Join(root, "Extensions", "VantaNTP"),
 	}
 	exeName := strings.ToLower(filepath.Base(exe))
@@ -111,7 +165,10 @@ func main() {
 	if bitwarden {
 		exts = append(exts, filepath.Join(root, "Extensions", "Bitwarden"))
 	}
-	syncProfileDefaults(profile)
+	writeSearchPolicy()
+	if syncProfileDefaults(profile) {
+		exts = append([]string{filepath.Join(root, "Extensions", "VantaTheme")}, exts...)
+	}
 	if gaming {
 		applyGamingPrefs(profile)
 		// No autoplay media eating CPU/data next to a game; click plays.
@@ -140,21 +197,12 @@ func main() {
 		}
 		return
 	}
-	// Two-phase start so the first tab is the VANTA new tab page, not
-	// the built-in one: the startup tab is created before command-line
-	// extensions register their chrome_url_overrides, so a plain start
-	// shows the native new tab (huge V logo) and only Ctrl+T gets the
-	// VANTA page. Starting windowless first lets the extension system
-	// come up; the second invocation then opens the new tab page with
-	// the override active. Verified on the same engine version
-	// (Linux): plain start = native NTP, two-phase = VANTA NTP with
-	// tiles, already at a 400 ms gap. 900 ms leaves headroom for a
-	// slower Windows disk. If the browser is already running, phase 1
-	// is a no-op forward and phase 2 opens a fresh VANTA tab.
-	cmd := start([]string{"--no-startup-window"})
+	// Plain start: the VANTA new tab is built into the browser
+	// (resources.pak native NTP resource patched by src/ntp_patch.py,
+	// user requirement 2026-12-20), so the startup tab and Ctrl+T
+	// show the tiled VANTA page with no extension override race.
+	cmd := start(nil)
 	if cmd != nil && gaming && cmd.Process != nil {
 		setBelowNormalPriority(cmd.Process.Pid)
 	}
-	time.Sleep(900 * time.Millisecond)
-	start([]string{"chrome://newtab/"})
 }

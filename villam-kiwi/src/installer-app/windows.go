@@ -126,20 +126,25 @@ func regDeleteTree(subkey string) {
 		uintptr(unsafe.Pointer(utf16(subkey))))
 }
 
-// writeSearchPolicy writes a RECOMMENDED (not mandatory) default
-// search provider policy. Reason: on Windows the default-search pref
-// is HMAC-protected (tracked pref); values written externally into
-// Preferences are reset as tampering and the fallback is DuckDuckGo.
-// A recommended policy is applied by the browser itself and the user
-// can still override it in settings. The policy registry path for
-// this Chromium-family build is not verified on Windows, so both the
-// Chromium and Helium paths are written; a wrong path is inert.
+// writeSearchPolicy writes a MANDATORY default search provider
+// policy (Google). Reason: on Windows the default-search pref is
+// HMAC-protected (tracked pref); values written externally into
+// Preferences are reset as tampering and the fallback is DuckDuckGo
+// (user PC evidence 2026-12-20, user: DuckDuckGo must go, only
+// Google). A mandatory policy is applied by the browser itself
+// above the tracked pref, so the omnibox searches Google and
+// DuckDuckGo cannot become default again. Both Chromium and Helium
+// policy paths are written; a wrong path is inert. The prepopulated
+// DuckDuckGo entry may still exist in the engine list, but it is
+// not the default and cannot be selected while the policy stands.
 func writeSearchPolicy() {
-	for _, base := range []string{`Software\Policies\Chromium\Recommended`, `Software\Policies\Helium\Recommended`} {
+	for _, base := range []string{`Software\Policies\Chromium`, `Software\Policies\Helium`} {
+		regSetDWORD(base, "DefaultSearchProviderEnabled", 1)
 		regSetString(base, "DefaultSearchProviderName", "Google")
 		regSetString(base, "DefaultSearchProviderKeyword", "google.com")
 		regSetString(base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu")
 		regSetString(base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu")
+		regSetString(base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico")
 	}
 }
 

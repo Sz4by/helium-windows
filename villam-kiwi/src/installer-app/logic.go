@@ -892,7 +892,7 @@ func (m uiModel) message() string {
 		if m.Uninstall {
 			return "Eltávolítva. A profilod, beállításaid és szűrőid megmaradtak."
 		}
-		return "VANTA kész. A profilod és beállításaid megmaradtak."
+		return "VANTA kész. A profilod és beállításaid megmaradtak.\nHa a kereső nem Google: villam://settings/search, Google, Alapértelmezetté tétel (egyszeri lépés)."
 	case uiConfirmUninstall:
 		return "Eltávolítod a VANTA böngészőt?\nA profilod, beállításaid és szűrőid megmaradnak."
 	default: // uiWorking
@@ -985,8 +985,16 @@ func patchInstalledProfile(p paths) error {
 	}
 	const themeExtensionID = "onoepoolmacfbajgnbkdmlaeaifddmfp"
 	extTheme := getMap(getMap(root, "extensions"), "theme")
-	setIf(extTheme, "id", themeExtensionID)
-	setIf(extTheme, "pack", filepath.Join(p.InstallDir, "Extensions", "VantaTheme"))
+	// Light appearance (color_scheme2=1): no black theme, native
+	// light UI (launcher also skips loading VantaTheme then).
+	// System (0) keeps the theme id; launcher sync decides by the
+	// Windows setting at every start.
+	if scheme, _ := theme["color_scheme2"].(json.Number); scheme.String() == "1" {
+		setIf(extTheme, "id", "")
+	} else {
+		setIf(extTheme, "id", themeExtensionID)
+		setIf(extTheme, "pack", filepath.Join(p.InstallDir, "Extensions", "VantaTheme"))
+	}
 	if _, ok := extTheme["system_theme"]; !ok {
 		extTheme["system_theme"] = num("0")
 		changed = true
@@ -999,21 +1007,11 @@ func patchInstalledProfile(p paths) error {
 	// at the old folder, which kills the black frame, the custom
 	// new tab and the QR content script.
 	const ntpExtensionID = "knlffjnejkpglmicabokhnakelcemckg"
+	// Built-in VANTA new tab (resources.pak): remove stale
+	// extension newtab override, same as src/sync.go.
 	overrides := getMap(getMap(root, "extensions"), "chrome_url_overrides")
-	wantEntry := "chrome-extension://" + ntpExtensionID + "/ntp.html"
-	okOverride := false
-	if list, _ := overrides["newtab"].([]interface{}); list != nil {
-		for _, item := range list {
-			if m, _ := item.(map[string]interface{}); m != nil &&
-				m["entry"] == wantEntry && m["active"] == true {
-				okOverride = true
-			}
-		}
-	}
-	if !okOverride {
-		overrides["newtab"] = []interface{}{
-			map[string]interface{}{"active": true, "entry": wantEntry},
-		}
+	if _, ok := overrides["newtab"]; ok {
+		delete(overrides, "newtab")
 		changed = true
 	}
 	settings := getMap(getMap(root, "extensions"), "settings")

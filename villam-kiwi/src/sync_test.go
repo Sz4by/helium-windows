@@ -85,8 +85,8 @@ func TestSparseProfileGetsDefaults(t *testing.T) {
 			t.Errorf("%v = %v, want %v", c.keys, got, c.want)
 		}
 	}
-	if list, _ := get(root, "extensions", "chrome_url_overrides", "newtab").([]interface{}); len(list) != 1 {
-		t.Errorf("newtab override not seeded: %v", list)
+	if got := get(root, "extensions", "chrome_url_overrides", "newtab"); got != nil {
+		t.Errorf("newtab override present, built-in NTP expected: %v", got)
 	}
 	// Large integer preserved exactly (not float-rounded).
 	raw, _ := os.ReadFile(path)
@@ -211,12 +211,8 @@ func TestDisabledNtpExtensionRepaired(t *testing.T) {
 	if got := get(root, "browser", "theme", "user_color2"); got != nil {
 		t.Errorf("user_color2 not removed: %v", got)
 	}
-	list, _ := get(root, "extensions", "chrome_url_overrides", "newtab").([]interface{})
-	if len(list) != 1 {
-		t.Fatalf("override list = %v", list)
-	}
-	if m, _ := list[0].(map[string]interface{}); m["active"] != true {
-		t.Errorf("override not active: %v", m)
+	if got := get(root, "extensions", "chrome_url_overrides", "newtab"); got != nil {
+		t.Errorf("stale newtab override not removed: %v", got)
 	}
 }
 
@@ -227,4 +223,35 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+// Light appearance: no black theme forced, pages stay original,
+// sync reports light so the launcher skips VantaTheme. Dark again
+// re-forces the black theme (mode switch across restarts).
+func TestLightDarkSwitch(t *testing.T) {
+	profile := t.TempDir()
+	path := writePrefs(t, profile, `{"browser":{"theme":{"color_scheme2":1}},
+		"extensions":{"theme":{"id":"onoepoolmacfbajgnbkdmlaeaifddmfp"}}}`)
+	if syncProfileDefaults(profile) {
+		t.Errorf("light scheme reported dark")
+	}
+	root := readPrefs(t, path)
+	if got := get(root, "extensions", "theme", "id"); got != "" {
+		t.Errorf("light theme id = %v, want empty", got)
+	}
+	if got := get(root, "webkit", "webprefs", "force_dark_mode_enabled"); got != false {
+		t.Errorf("light force_dark = %v, want false", got)
+	}
+	writePrefs(t, profile, `{"browser":{"theme":{"color_scheme2":2}},
+		"extensions":{"theme":{"id":""}}}`)
+	if !syncProfileDefaults(profile) {
+		t.Errorf("dark scheme reported light")
+	}
+	root = readPrefs(t, path)
+	if got := get(root, "extensions", "theme", "id"); got != "onoepoolmacfbajgnbkdmlaeaifddmfp" {
+		t.Errorf("dark theme id = %v", got)
+	}
+	if got := get(root, "webkit", "webprefs", "force_dark_mode_enabled"); got != true {
+		t.Errorf("dark force_dark = %v, want true", got)
+	}
 }

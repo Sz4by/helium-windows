@@ -73,17 +73,18 @@ const ntpExtensionID = "knlffjnejkpglmicabokhnakelcemckg"
 //   - The file is written only when something actually changed,
 //     and large integers in Preferences are preserved exactly
 //     (json.Decoder.UseNumber).
-func syncProfileDefaults(profile string) {
+// Returns whether dark appearance is active (theme loading decision).
+func syncProfileDefaults(profile string) bool {
 	path := filepath.Join(profile, "Default", "Preferences")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return true
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber() // keep large integers in Preferences exact
 	var root map[string]interface{}
 	if dec.Decode(&root) != nil {
-		return
+		return true
 	}
 	changed := false
 	getMap := func(parent map[string]interface{}, key string) map[string]interface{} {
@@ -173,33 +174,30 @@ func syncProfileDefaults(profile string) {
 	// be the active theme (not user_color_theme_id, which gave the
 	// grey-teal frame) and pack must point at the current install
 	// folder so a migrated profile lands it.
-	if id, _ := extTheme["id"].(string); id != themeExtensionID {
-		extTheme["id"] = themeExtensionID
+	// Dark: black VantaTheme active. Light: no theme extension, the
+	// native light UI shows (black theme forced dark in light mode,
+	// user report 2026-12-20); launcher also skips loading it.
+	wantThemeID := ""
+	if dark {
+		wantThemeID = themeExtensionID
+	}
+	if id, _ := extTheme["id"].(string); id != wantThemeID {
+		extTheme["id"] = wantThemeID
 		changed = true
 	}
 	wantPack := filepath.Join(filepath.Dir(profile), "Extensions", "VantaTheme")
-	if extTheme["pack"] != wantPack {
+	if dark && extTheme["pack"] != wantPack {
 		extTheme["pack"] = wantPack
 		changed = true
 	}
 	fill(extTheme, "system_theme", num("0"))
+	// The VANTA new tab is built into the browser (resources.pak),
+	// not an extension override (user requirement 2026-12-20):
+	// remove any stale VantaNTP newtab override so Ctrl+T opens the
+	// built-in page. VantaNTP keeps only the QR content script.
 	overrides := getMap(getMap(root, "extensions"), "chrome_url_overrides")
-	// Force the VANTA new tab override active: an existing but
-	// inactive/wrong entry (seen on the user's PC: native shortcut
-	// new tab instead of the VANTA tiles) must not survive.
-	wantEntry := "chrome-extension://" + ntpExtensionID + "/ntp.html"
-	list, _ := overrides["newtab"].([]interface{})
-	okOverride := false
-	for _, item := range list {
-		if m, _ := item.(map[string]interface{}); m != nil &&
-			m["entry"] == wantEntry && m["active"] == true {
-			okOverride = true
-		}
-	}
-	if !okOverride {
-		overrides["newtab"] = []interface{}{
-			map[string]interface{}{"active": true, "entry": wantEntry},
-		}
+	if _, ok := overrides["newtab"]; ok {
+		delete(overrides, "newtab")
 		changed = true
 	}
 	// Repair the VantaTheme + VantaNTP registrations: a migrated
@@ -298,15 +296,13 @@ func syncProfileDefaults(profile string) {
 		}
 	}
 
-	if !changed {
-		return
+	if changed {
+		if out, err := json.Marshal(root); err == nil {
+			tmp := path + ".tmp"
+			if os.WriteFile(tmp, out, 0600) == nil {
+				_ = os.Rename(tmp, path)
+			}
+		}
 	}
-	out, err := json.Marshal(root)
-	if err != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, out, 0600) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	return dark
 }

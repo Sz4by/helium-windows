@@ -44,14 +44,14 @@ Mi van benne?
   Bekapcsolás: "AdGuard bekapcsolasa.exe" indítása.
   (Első AdGuard-indításkor megnyílik az AdGuard üdvözlő oldala.)
   A beállítás-mentésed a Szurok mappában importálható.
-- Modern VANTA kinézet, sötét mód, igazi fekete kerettel
-  és eszköztárral, kék/lila kiemelő színnel a kapcsolókon,
-  gombokon és linkeken. Induláskor az ablak kb. egy
-  másodperc múlva jelenik meg a saját VANTA újlappal: az
-  indító előbb háttérben elindítja a böngészőt, hogy az első
-  lap is a saját újlap legyen, ne a beépített.
-  modern saját újlap oldal Google keresővel és
-  gyorsindító csempékkel (Szaby, YouTube, NetMozi)
+- Modern VANTA kinézet, sötét módban igazi fekete kerettel
+  és eszköztárral, kék/lila kiemelő színnel. A csempés
+  VANTA újlap a böngészőbe van beépítve (nem bővítmény):
+  induláskor és Ctrl+T-re is ez jön, Google keresővel és
+  gyorsindító csempékkel (Szaby, YouTube, NetMozi).
+  Világos módban fehér a felület és az újlap is, Készülék
+  módban a Windows beállítását követi. Módváltás után zárd
+  be teljesen a böngészőt és nyisd meg újra.
 - A weboldalak is sötétednek sötét módban: amelyik oldalnak
   van saját sötét kinézete, az azt használja, a csak világos
   oldalakat (pl. NetMozi) a böngésző sötétíti el, a képek
@@ -171,7 +171,7 @@ Tudnivalók:
 - A telepítő és a Vanta.exe nincs aláírva, ezért a Windows
   SmartScreen figyelmeztethet: "További információ" ->
   "Futtatás mindenképpen".
-- A téma, az újlap és a Bitwarden bővítményként töltődik be,
+- A téma és a Bitwarden bővítményként töltődik be,
   ezért a böngésző fejlesztői módra vonatkozó figyelmeztetést
   mutathat.
 - A böngésző beépített automatikus frissítése ki van kapcsolva,
