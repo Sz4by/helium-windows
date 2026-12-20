@@ -376,6 +376,9 @@ func closeOwnBrowsers(p paths, prog progressFn) error {
 }
 
 func doInstall(p paths, prog progressFn) error {
+	openInstallLog(p)
+	defer closeInstallLog()
+	logf("telepítő indul, cél: %s", p.InstallDir)
 	// Close background VANTA processes ourselves first; on a locked
 	// file mid-install, close again and retry once automatically.
 	closeOwn := func() error { return closeOwnBrowsers(p, prog) }
@@ -393,6 +396,7 @@ func doInstall(p paths, prog progressFn) error {
 	// Search + popup defaults into the profile now (browser closed),
 	// not only via the launcher sync.
 	if err := patchInstalledProfile(p); err != nil {
+		logf("HIBA profil: %v", err)
 		return err
 	}
 	if prog != nil {
@@ -402,11 +406,14 @@ func doInstall(p paths, prog progressFn) error {
 		return fmt.Errorf("az eltávolító másolása nem sikerült: %w", err)
 	}
 	if err := createShortcuts(p); err != nil {
+		logf("HIBA parancsikon: %v", err)
 		return err
 	}
 	if err := writeRegistry(p); err != nil {
+		logf("HIBA registry: %v", err)
 		return err
 	}
+	logf("telepítés kész")
 	if prog != nil {
 		prog(100, installSteps[5])
 	}
@@ -414,6 +421,9 @@ func doInstall(p paths, prog progressFn) error {
 }
 
 func doUninstall(p paths, prog progressFn) error {
+	openInstallLog(p)
+	defer closeInstallLog()
+	logf("eltávolítás indul")
 	if err := uninstallFiles(p, prog); err != nil {
 		return err
 	}

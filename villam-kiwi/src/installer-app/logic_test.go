@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestProfileDecision(t *testing.T) {
@@ -531,5 +532,78 @@ func TestInstallWithAutoClose(t *testing.T) {
 	}
 	if formatInstallError(err) != lockedBrowserMessage {
 		t.Fatalf("still-locked message: %q", formatInstallError(err))
+	}
+}
+
+// Robust extraction: read-only existing file, partial Extensions from
+// a stopped install, and reinstall over it must all succeed.
+func TestRobustExtractPartialAndReadOnly(t *testing.T) {
+	retryDelay = time.Millisecond
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, name := range append(append([]string{}, rootFiles...),
+		"Browser/VantaBrowser.exe", "Extensions/AdGuard/assets/fonts/Roboto-Flex-Regular.woff2",
+		"Extensions/AdGuard/assets/icons/loading-19.png", "Szurok/x.txt",
+		"Profile/Default/Preferences") {
+		w, _ := zw.Create(name)
+		w.Write([]byte("tartalom-" + name))
+	}
+	zw.Close()
+	base := t.TempDir()
+	p := defaultPaths(base, filepath.Join(base, "Desktop"), filepath.Join(base, "Programs"))
+	// Partial previous install: 23-file style stop + read-only file.
+	partial := filepath.Join(p.InstallDir, "Extensions", "AdGuard", "assets", "fonts", "Roboto-Flex-Regular.woff2")
+	os.MkdirAll(filepath.Dir(partial), 0o755)
+	os.WriteFile(partial, []byte("regi"), 0o444)
+	os.MkdirAll(filepath.Join(p.InstallDir, "Browser"), 0o755)
+	os.WriteFile(filepath.Join(p.InstallDir, "Browser", "chrome.dll"), []byte("regi"), 0o444)
+	for i := 0; i < 2; i++ {
+		if err := installFiles(buf.Bytes(), p, nil); err != nil {
+			t.Fatalf("install %d: %v", i, err)
+		}
+	}
+	got, err := os.ReadFile(filepath.Join(p.InstallDir, "Extensions", "AdGuard", "assets", "icons", "loading-19.png"))
+	if err != nil || !strings.Contains(string(got), "loading-19") {
+		t.Fatalf("file after partial stop missing: %v", err)
+	}
+}
+
+// Error panel: full error first line visible, long paths wrapped.
+func TestErrorLinesLongPath(t *testing.T) {
+	err := &lockedSimError{msg: `open C:\Users\Szaby\AppData\Local\VANTA\Extensions\AdGuard\assets\icons\loading-19.png: access denied xyz`}
+	lines := wrapMessageLines(formatInstallError(err), 64)
+	if len(lines) == 0 || len(lines) > 4 {
+		t.Fatalf("lines: %v", lines)
+	}
+	if !strings.HasPrefix(lines[0], "Hiba történt") {
+		t.Fatalf("first line must show the error: %v", lines)
+	}
+	joined := strings.Join(lines, " ")
+	if !strings.Contains(joined, "telepito-naplo.txt") || !strings.Contains(joined, "Ismét") {
+		t.Fatalf("log hint / retry missing: %v", lines)
+	}
+	for _, l := range lines {
+		if len([]rune(l)) > 64 {
+			t.Fatalf("line overflow: %q", l)
+		}
+	}
+}
+
+// Install log is written with steps and errors.
+func TestInstallLogWritten(t *testing.T) {
+	base := t.TempDir()
+	p := defaultPaths(base, base, base)
+	path := openInstallLog(p)
+	if path == "" {
+		t.Fatal("log not opened")
+	}
+	logf("teszt lépés")
+	closeInstallLog()
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "teszt lépés") {
+		t.Fatalf("log content: %v %q", err, data)
+	}
+	if filepath.Base(path) != "telepito-naplo.txt" {
+		t.Fatalf("log name: %s", path)
 	}
 }

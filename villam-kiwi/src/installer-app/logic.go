@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
 
 // decodeLogo decodes the embedded VANTA logo PNG.
@@ -129,6 +131,103 @@ func runningBrowser(p paths) string {
 // progressFn receives 0..100 percent and a Hungarian status line.
 type progressFn func(percent int, status string)
 
+// ---------- install log ----------
+// The 2026-12-20 deterministic extraction stop on the user's PC could
+// not be diagnosed from the window: the error panel showed only the
+// retry line. The installer now logs every step and the full error
+// with file path to telepito-naplo.txt in the install folder
+// (TEMP fallback), so any failure is diagnosable afterwards.
+var (
+	logMu   sync.Mutex
+	logFile *os.File
+	logPath string
+)
+
+func openInstallLog(p paths) string {
+	logMu.Lock()
+	defer logMu.Unlock()
+	if logFile != nil {
+		return logPath
+	}
+	candidates := []string{filepath.Join(p.InstallDir, "telepito-naplo.txt"),
+		filepath.Join(os.TempDir(), "vanta-telepito-naplo.txt")}
+	for _, c := range candidates {
+		os.MkdirAll(filepath.Dir(c), 0o755)
+		if f, err := os.OpenFile(c, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+			logFile, logPath = f, c
+			fmt.Fprintf(f, "\n=== VANTA telepítő %s ===\n", time.Now().Format("2006-01-02 15:04:05"))
+			return c
+		}
+	}
+	return ""
+}
+
+func logf(format string, args ...interface{}) {
+	logMu.Lock()
+	defer logMu.Unlock()
+	if logFile == nil {
+		return
+	}
+	fmt.Fprintf(logFile, "%s "+format+"\n", append([]interface{}{time.Now().Format("15:04:05")}, args...)...)
+	logFile.Sync()
+}
+
+func closeInstallLog() {
+	logMu.Lock()
+	defer logMu.Unlock()
+	if logFile != nil {
+		logFile.Close()
+		logFile, logPath = nil, ""
+	}
+}
+
+// retryDelay is shortened in tests.
+var retryDelay = 400 * time.Millisecond
+
+// makeWritable clears read-only attributes that block overwriting.
+func makeWritable(path string) {
+	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+		os.Chmod(path, 0o666)
+	}
+}
+
+// removeDirRobust removes a program dir even when a file inside is
+// transiently locked (Defender scanning chrome.dll right after the
+// previous extraction is the prime suspect for the deterministic
+// retry failure: RemoveAll hit the locked file, auto-close found no
+// own process, retry hit the same lock). Rename-aside first: a
+// locked file can usually be renamed even when it cannot be deleted
+// or truncated; the aside copy is then deleted best-effort.
+func removeDirRobust(dir string) error {
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil
+	}
+	aside := fmt.Sprintf("%s.regi-%d", dir, time.Now().UnixNano())
+	for attempt := 0; attempt < 6; attempt++ {
+		if err := os.Rename(dir, aside); err == nil {
+			logf("mappa félretéve: %s", aside)
+			go os.RemoveAll(aside)
+			return nil
+		}
+		filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+			if err == nil && !info.IsDir() {
+				os.Chmod(path, 0o666)
+			}
+			return nil
+		})
+		time.Sleep(retryDelay)
+	}
+	var lastErr error
+	for attempt := 0; attempt < 6; attempt++ {
+		if lastErr = os.RemoveAll(dir); lastErr == nil {
+			return nil
+		}
+		logf("mappa törlése sikertelen (%d): %s: %v", attempt+1, dir, lastErr)
+		time.Sleep(retryDelay)
+	}
+	return fmt.Errorf("%s törlése nem sikerült: %w", dir, lastErr)
+}
+
 // payloadInfo summarises the embedded zip for tests and sizing.
 func payloadInfo(payload []byte) (files int, totalBytes int64, err error) {
 	r, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
@@ -168,46 +267,68 @@ func extractPayload(payload []byte, dest string, include func(name string) bool,
 			return fmt.Errorf("érvénytelen fájlútvonal a csomagban: %s", f.Name)
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
+			return fmt.Errorf("%s: %w", f.Name, err)
 		}
-		rc, err := f.Open()
-		if err != nil {
-			return err
-		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-		if err != nil {
-			rc.Close()
-			return err
-		}
-		// Chunked copy: a single io.Copy of chrome.dll (hundreds of MB)
-		// would freeze the progress bar for the whole file.
-		buf := make([]byte, 1<<20)
-		var copyErr error
-		for {
-			var n int
-			n, copyErr = rc.Read(buf)
-			if n > 0 {
-				if _, werr := out.Write(buf[:n]); werr != nil {
-					copyErr = werr
-					break
-				}
-				done += int64(n)
-				if prog != nil && total > 0 {
-					prog(from+int(int64(to-from)*done/total), status)
+		// Per-file retry with backoff: a transient lock (Defender
+		// scanning a just-written file) must not kill the install.
+		// A locked existing file is renamed aside and rewritten.
+		var lastErr error
+		var written int64
+		for attempt := 0; attempt < 6; attempt++ {
+			makeWritable(target)
+			rc, err := f.Open()
+			if err != nil {
+				lastErr = err
+			} else {
+				out, oerr := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+				if oerr != nil {
+					rc.Close()
+					lastErr = oerr
+					aside := fmt.Sprintf("%s.regi-%d", target, time.Now().UnixNano())
+					if rerr := os.Rename(target, aside); rerr == nil {
+						logf("zárolt fájl félretéve: %s", target)
+						go os.Remove(aside)
+					}
+				} else {
+					buf := make([]byte, 1<<20)
+					written = 0
+					for {
+						n, rerr := rc.Read(buf)
+						if n > 0 {
+							if _, werr := out.Write(buf[:n]); werr != nil {
+								lastErr = werr
+								break
+							}
+							written += int64(n)
+							if prog != nil && total > 0 {
+								prog(from+int(int64(to-from)*(done+written)/total), status)
+							}
+						}
+						if rerr != nil {
+							if rerr != io.EOF {
+								lastErr = rerr
+							} else {
+								lastErr = nil
+							}
+							break
+						}
+					}
+					rc.Close()
+					if cerr := out.Close(); cerr != nil && lastErr == nil {
+						lastErr = cerr
+					}
+					if lastErr == nil {
+						break
+					}
 				}
 			}
-			if copyErr != nil {
-				break
-			}
+			logf("fájl írása sikertelen (%d/6): %s: %v", attempt+1, f.Name, lastErr)
+			time.Sleep(retryDelay * time.Duration(attempt+1))
 		}
-		rc.Close()
-		closeErr := out.Close()
-		if copyErr != nil && copyErr != io.EOF {
-			return copyErr
+		if lastErr != nil {
+			return fmt.Errorf("%s kicsomagolása nem sikerült: %w", f.Name, lastErr)
 		}
-		if closeErr != nil {
-			return closeErr
-		}
+		done += written
 	}
 	return nil
 }
@@ -242,6 +363,7 @@ func copyTreeProgress(src, dest string, from, to int, status string, prog progre
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
+		makeWritable(target)
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 		if err != nil {
 			return err
@@ -324,6 +446,7 @@ func registryValues(p paths, estimatedSizeKB int) map[string]interface{} {
 // shortcuts/registry, which are Windows-specific). It is also what the
 // self-install simulation test runs on Linux.
 func installFiles(payload []byte, p paths, prog progressFn) error {
+	logf("telepítés indul: %s", p.InstallDir)
 	if prog != nil {
 		prog(2, installSteps[1])
 	}
@@ -344,10 +467,12 @@ func installFiles(payload []byte, p paths, prog progressFn) error {
 		prog(6, installSteps[2])
 	}
 	for _, dir := range programDirs {
-		if err := os.RemoveAll(filepath.Join(p.InstallDir, dir)); err != nil {
+		if err := removeDirRobust(filepath.Join(p.InstallDir, dir)); err != nil {
+			logf("HIBA program mappa: %v", err)
 			return err
 		}
 	}
+	logf("program mappák tiszták, kicsomagolás indul")
 	if err := extractPayload(payload, p.InstallDir, func(name string) bool {
 		for _, dir := range programDirs {
 			if strings.HasPrefix(name, dir+"/") {
@@ -356,8 +481,10 @@ func installFiles(payload []byte, p paths, prog progressFn) error {
 		}
 		return false
 	}, 6, 88, installSteps[2], prog); err != nil {
+		logf("HIBA kicsomagolás: %v", err)
 		return err
 	}
+	logf("kicsomagolás kész")
 
 	if prog != nil {
 		prog(88, installSteps[3])
@@ -391,7 +518,7 @@ func uninstallFiles(p paths, prog progressFn) error {
 	}{
 		{10, "Böngészőmotor eltávolítása…", func() error {
 			for _, dir := range programDirs {
-				if err := os.RemoveAll(filepath.Join(p.InstallDir, dir)); err != nil {
+				if err := removeDirRobust(filepath.Join(p.InstallDir, dir)); err != nil {
 					return err
 				}
 			}
@@ -558,11 +685,11 @@ func formatInstallError(err error) string {
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = strings.TrimSpace(err.Error())
 	}
-	const maxRunes = 150
+	const maxRunes = 55
 	if r := []rune(msg); len(r) > maxRunes {
 		msg = string(r[:maxRunes]) + "…"
 	}
-	return "Hiba történt: " + msg + "\nNyomd meg az Ismét gombot az újrapróbáláshoz."
+	return "Hiba történt: " + msg + "\nRészletek a telepito-naplo.txt fájlban.\nNyomd meg az Ismét gombot."
 }
 
 // wrapMessageLines splits a message into display lines that provably
@@ -576,7 +703,14 @@ func wrapMessageLines(msg string, maxRunes int) []string {
 	}
 	var lines []string
 	for _, para := range strings.Split(msg, "\n") {
-		words := strings.Fields(para)
+		var words []string
+		for _, w := range strings.Fields(para) {
+			for len([]rune(w)) > maxRunes {
+				words = append(words, string([]rune(w)[:maxRunes]))
+				w = string([]rune(w)[maxRunes:])
+			}
+			words = append(words, w)
+		}
 		if len(words) == 0 {
 			continue
 		}
@@ -594,9 +728,9 @@ func wrapMessageLines(msg string, maxRunes int) []string {
 	if len(lines) == 0 {
 		return []string{"Hiba történt. Nyomd meg az Ismét gombot."}
 	}
-	if len(lines) > 3 {
-		lines = lines[:3]
-		lines[2] = strings.TrimSuffix(lines[2], "…") + "…"
+	if len(lines) > 4 {
+		lines = lines[:4]
+		lines[3] = strings.TrimSuffix(lines[3], "…") + "…"
 	}
 	return lines
 }

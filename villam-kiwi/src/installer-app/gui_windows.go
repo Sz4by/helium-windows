@@ -286,10 +286,13 @@ func (a *app) paint(dc uintptr) {
 	}
 	roundRect(dc, panel, 14, rgb(16, 16, 19), border)
 	lines := wrapMessageLines(msg, 64)
-	lineH := 23
+	lineH, fontSize := 23, 16
+	if len(lines) > 3 {
+		lineH, fontSize = 19, 14
+	}
 	startY := panel.y + (panel.h-len(lines)*lineH)/2
 	for i, line := range lines {
-		drawTextLine(dc, line, startY+i*lineH, 16, m.State == uiError || m.State == uiRunning, white)
+		drawTextLine(dc, line, startY+i*lineH, fontSize, m.State == uiError || m.State == uiRunning, white)
 	}
 
 	// progress bar (hidden on confirm)
