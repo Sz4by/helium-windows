@@ -108,6 +108,12 @@ func writeSearchPolicy() {
 		set(base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu")
 		set(base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu")
 		set(base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico")
+		// Built-in password manager + address autofill on
+		// (audit 2026-12-21: Helium enforces
+		// credentials_enable_service=false by default policy,
+		// the save-offer toggle was locked off).
+		set(base, "PasswordManagerEnabled", uint32(1))
+		set(base, "AutofillAddressEnabled", uint32(1))
 	}
 }
 

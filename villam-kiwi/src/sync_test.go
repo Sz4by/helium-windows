@@ -66,7 +66,7 @@ func TestSparseProfileGetsDefaults(t *testing.T) {
 		{[]string{"default_search_provider_data", "template_url_data", "short_name"}, "Google"},
 		{[]string{"homepage"}, "https://szaby.pages.dev/"},
 		{[]string{"homepage_is_newtabpage"}, false},
-		{[]string{"show_home_button"}, true},
+		{[]string{"browser", "show_home_button"}, true},
 		{[]string{"session", "restore_on_startup"}, float64(5)},
 		{[]string{"helium", "browser", "layout"}, float64(0)},
 		{[]string{"helium", "browser", "rounded_frame"}, false},

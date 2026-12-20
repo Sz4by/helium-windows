@@ -235,3 +235,15 @@ Teljes audit + modern + gyorsabb (2026-12-21)
   indításkor, nem csak friss telepítésnél.
 - uBlock Origin: 27 filterlista (HUN-0-val), saját + NetMozi
   szabályok, voe/mxdrop popup-kivételek a friss profilban is.
+
+Beállítások mély teszt (2026-12-21):
+- Minden beállítás szekció tesztelve: profil, megjelenés, adatvédelem,
+  teljesítmény, kereső, indítás, nyelvek, letöltések, kisegítő, rendszer,
+  webhelybeállítások, bővítmények, jelszókezelő, szolgáltatások, névjegy.
+- Javítva: saját DNS (DoH) most tényleg aktív, kezdőlap gomb alapból be,
+  magyar helyesírás bekapcsolva, kapcsolók kikapcsolása megmarad.
+- Őszinte korlátok: a Helium motor a beépített jelszómentést fixen
+  letiltja (mentés felajánlása nem kapcsolható be), ezért jelszavakra a
+  Bitwarden indító az út; cím/kártya autofill felület nincs a motorban;
+  automatikus lejátszás kapcsoló nincs (Gaming mód kattintásra játszik);
+  frissítés a Frissites.ps1 útján, nem a névjegy oldalról.

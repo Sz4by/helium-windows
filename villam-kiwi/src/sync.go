@@ -157,7 +157,7 @@ func syncProfileDefaults(profile string) bool {
 	fill(heliumBrowser, "centered_location_bar", false)
 	fill(root, "homepage", "https://szaby.pages.dev/")
 	fill(root, "homepage_is_newtabpage", false)
-	fill(root, "show_home_button", true)
+	fill(getMap(root, "browser"), "show_home_button", true) // real pref path (audit 2026-12-21: top-level was ignored)
 	fill(getMap(root, "session"), "restore_on_startup", num("5")) // new tab page
 	fill(getMap(root, "bookmark_bar"), "show_on_all_tabs", true)
 	fill(getMap(root, "ntp"), "shortcuts_visible", false)
@@ -297,20 +297,47 @@ func syncProfileDefaults(profile string) bool {
 			changed = true
 		}
 	}
-	forceTrue(root, "credentials_enable_service")
-	forceTrue(root, "credentials_enable_autosignin")
 	autofill := getMap(root, "autofill")
-	forceTrue(autofill, "profile_enabled")
+	// Force-on only once (audit 2026-12-21): after the marker is
+	// set, a deliberate user off in settings is respected instead
+	// of being overwritten on every launch.
+	vantaPrefs := getMap(root, "vanta")
+	if vantaPrefs["defaults_applied"] != true {
+		forceTrue(root, "credentials_enable_service")
+		forceTrue(root, "credentials_enable_autosignin")
+		forceTrue(autofill, "profile_enabled")
+		forceTrue(getMap(root, "search"), "suggest_enabled")
+		vantaPrefs["defaults_applied"] = true
+		changed = true
+	} else {
+		fill(root, "credentials_enable_service", true)
+		fill(root, "credentials_enable_autosignin", true)
+		fill(autofill, "profile_enabled", true)
+		fill(getMap(root, "search"), "suggest_enabled", true)
+	}
 	fill(autofill, "credit_card_enabled", false)
-	// Omnibox search suggestions on (faster typing, Google).
-	forceTrue(getMap(root, "search"), "suggest_enabled")
+	// Hungarian spellcheck (audit 2026-12-21: only en-US seeded).
+	spell := getMap(root, "spellcheck")
+	if dicts, _ := spell["dictionaries"].([]interface{}); len(dicts) == 0 {
+		spell["dictionaries"] = []interface{}{"hu", "en-US"}
+		changed = true
+	} else {
+		hasHu := false
+		for _, d := range dicts {
+			if d == "hu" { hasHu = true }
+		}
+		if !hasHu && len(dicts) == 1 && dicts[0] == "en-US" {
+			spell["dictionaries"] = []interface{}{"hu", "en-US"}
+			changed = true
+		}
+	}
 	// Own DNS over HTTPS also on migrated profiles (audit
 	// 2026-12-21: only the fresh seed carried it). A deliberate
 	// other DoH provider is kept; missing/automatic gets ours.
 	// NOTE: real hostname is scrubbed to a placeholder on GitHub.
 	doh := getMap(root, "dns_over_https")
 	if tpl, _ := doh["templates"].(string); tpl == "" {
-		doh["templates"] = "https://SAJAT-DNS-HOSTNAME/dns-query"
+		doh["templates"] = "https://DNS-HOSTNAME-PLACEHOLDER/dns-query"
 		doh["mode"] = "secure"
 		changed = true
 	} else if mode, _ := doh["mode"].(string); mode == "" || mode == "automatic" {
@@ -322,7 +349,7 @@ func syncProfileDefaults(profile string) bool {
 	// process after close (speed audit 2026-12-21; migrated
 	// profiles may miss the seed values) ---
 	netPrefs := getMap(root, "net")
-	fill(netPrefs, "network_prediction_options", num("0"))
+	fill(netPrefs, "network_prediction_options", num("2")) // never: uBlock enforces 2 anyway (audit 2026-12-21)
 	fill(netPrefs, "compression_dictionary_transport_enabled", true)
 	fill(getMap(root, "background_mode"), "enabled", false)
 
@@ -341,6 +368,7 @@ func syncProfileDefaults(profile string) bool {
 		}
 	}
 
+	applyDohLocalState(profile)
 	if changed {
 		if out, err := json.Marshal(root); err == nil {
 			tmp := path + ".tmp"
@@ -350,4 +378,45 @@ func syncProfileDefaults(profile string) bool {
 		}
 	}
 	return dark
+}
+
+// applyDohLocalState writes the own DNS-over-HTTPS into Local
+// State, where Chromium 159 actually reads dns_over_https
+// (audit 2026-12-21: the Preferences copy was ignored, UI showed
+// automatic/off). A deliberate other provider is kept.
+// NOTE: real hostname is scrubbed to a placeholder on GitHub.
+func applyDohLocalState(profile string) {
+	path := filepath.Join(profile, "Local State")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var root map[string]interface{}
+	if dec.Decode(&root) != nil {
+		return
+	}
+	doh, _ := root["dns_over_https"].(map[string]interface{})
+	if doh == nil {
+		doh = map[string]interface{}{}
+		root["dns_over_https"] = doh
+	}
+	changed := false
+	if tpl, _ := doh["templates"].(string); tpl == "" {
+		doh["templates"] = "https://DNS-HOSTNAME-PLACEHOLDER/dns-query"
+		doh["mode"] = "secure"
+		changed = true
+	} else if mode, _ := doh["mode"].(string); mode == "" || mode == "automatic" {
+		doh["mode"] = "secure"
+		changed = true
+	}
+	if changed {
+		if out, err := json.Marshal(root); err == nil {
+			tmp := path + ".tmp"
+			if os.WriteFile(tmp, out, 0600) == nil {
+				_ = os.Rename(tmp, path)
+			}
+		}
+	}
 }

@@ -23,18 +23,19 @@ const prefs = {
   },
   browser: {
     check_default_browser: false,
+    show_home_button: true, // real pref path (audit 2026-12-21)
     has_seen_welcome_page: true,
     theme: { color_scheme2: 2, is_grayscale2: true, follows_system_colors: false }, // black frame theme, blue accent (user choice 2026-12-20)
   },
   // Dark mode darkens web pages too (Chromium auto-dark for light-only
   // sites); the launcher keeps this in sync with the appearance setting.
   webkit: { webprefs: { force_dark_mode_enabled: true } },
-  net: { network_prediction_options: 0, compression_dictionary_transport_enabled: true },
-  dns_over_https: { mode: 'secure', templates: 'https://SAJAT-DNS-HOSTNAME/dns-query' },
+  net: { network_prediction_options: 2, compression_dictionary_transport_enabled: true },
+  dns_over_https: { mode: 'secure', templates: 'https://DNS-HOSTNAME-PLACEHOLDER/dns-query' },
   extensions: { theme: { id: themeId, system_theme: 0 } },
   homepage: 'https://szaby.pages.dev/',
   homepage_is_newtabpage: false,
-  show_home_button: true,
+  spellcheck: { dictionaries: ['hu', 'en-US'] },
   intl: { accept_languages: 'hu,en-US,en', selected_languages: 'hu,en-US,en' },
   ntp: { shortcuts_visible: false },
   profile: { name: 'VANTA',
@@ -68,6 +69,8 @@ fs.writeFileSync(path.join(PROFILE, 'Default', 'Preferences'), JSON.stringify(pr
 fs.writeFileSync(path.join(PROFILE, 'Local State'), JSON.stringify({
   performance_tuning: { high_efficiency_mode: { state: 2, aggressiveness: 2, time_before_discard_in_minutes: 5 } },
   hardware_acceleration_mode: { enabled: true },
+  // DoH lives in Local State in Chromium 159 (audit 2026-12-21)
+  dns_over_https: { mode: 'secure', templates: 'https://DNS-HOSTNAME-PLACEHOLDER/dns-query' },
 }));
 fs.copyFileSync(path.join(BRAVE, 'build/VillamKiwi-PC/Profile/Default/Bookmarks'),
                 path.join(PROFILE, 'Default', 'Bookmarks'));

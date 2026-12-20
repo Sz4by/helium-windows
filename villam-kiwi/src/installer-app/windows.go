@@ -164,6 +164,8 @@ func writeSearchPolicy() error {
 				regSetStringRoot(root, base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu"),
 				regSetStringRoot(root, base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu"),
 				regSetStringRoot(root, base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico"),
+				regSetDWORDRoot(root, base, "PasswordManagerEnabled", 1),
+				regSetDWORDRoot(root, base, "AutofillAddressEnabled", 1),
 			} {
 				if w != nil && firstErr == nil {
 					firstErr = w
