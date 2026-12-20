@@ -111,6 +111,44 @@ func writeSearchPolicy() {
 	}
 }
 
+// maybeImportChromePasswords offers the one-time automatic
+// takeover of the passwords saved in Chrome on this PC into
+// VANTA's built-in password manager (user request 2026-12-20:
+// no CSV export). Asked once, only when Chrome has saved logins
+// and VANTA has none yet; the decision is remembered either way.
+func maybeImportChromePasswords(profile string) {
+	localAppData := os.Getenv("LOCALAPPDATA")
+	if localAppData == "" {
+		return
+	}
+	chromeDir := chromeUserDataDir(localAppData)
+	if !chromeImportNeeded(profile, chromeDir) {
+		return
+	}
+	user32 := syscall.NewLazyDLL("user32.dll")
+	messageBox := user32.NewProc("MessageBoxW")
+	text, err := syscall.UTF16PtrFromString(
+		"A Chrome-ban mentett jelszavaidat átvegye a VANTA saját jelszókezelője?\n\n" +
+			"Exportálás nem kell, a jelszavak a gépeden maradnak, és bejelentkezésnél " +
+			"a VANTA automatikusan kitölti őket.")
+	if err != nil {
+		return
+	}
+	title, err := syscall.UTF16PtrFromString("VANTA jelszavak")
+	if err != nil {
+		return
+	}
+	const mbYesNo = 0x00000004
+	const mbIconQuestion = 0x00000020
+	const idYes = 6
+	r, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(text)),
+		uintptr(unsafe.Pointer(title)), mbYesNo|mbIconQuestion)
+	if r == idYes {
+		_ = importChromePasswords(profile, chromeDir)
+	}
+	markChromeImportDone(profile)
+}
+
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -166,6 +204,7 @@ func main() {
 		exts = append(exts, filepath.Join(root, "Extensions", "Bitwarden"))
 	}
 	writeSearchPolicy()
+	maybeImportChromePasswords(profile)
 	if syncProfileDefaults(profile) {
 		exts = append([]string{filepath.Join(root, "Extensions", "VantaTheme")}, exts...)
 	}

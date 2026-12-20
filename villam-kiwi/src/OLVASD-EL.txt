@@ -67,38 +67,29 @@ Mi van benne?
 - Saját DNS (DoH) beállítva
 - Könyvjelzősáv: Szaby, YouTube, NetMozi
 
-Jelszó-szinkron és automatikus kitöltés (Bitwarden)
-----------------------------------------------------
-A VANTÁban szándékosan NINCS Google-bejelentkezés és Google
-szinkron, ezért a Chrome-ban mentett jelszavaid nem jönnek át
-maguktól. Ezt a Bitwarden pótolja: ingyenes fiókkal a
-jelszavaid minden eszközödön szinkronizálódnak, és bejelentkezés
-után a böngésző automatikusan kitölti őket, mint a Chrome.
+Saját beépített jelszókezelő (mint a Google-é)
+-----------------------------------------------
+A VANTÁnak saját beépített jelszókezelője van, fiók és
+exportálás nélkül. Bejelentkezéskor felajánlja a jelszó
+mentését, utána automatikusan kitölti. A mentett jelszavakat
+itt éred el: címsávba írd be: villam://password-manager
+(keresés, másolás, törlés, CSV import/export is ott van).
 
-Beállítás (egyszer kell megcsinálni):
-1. Hozz létre ingyenes fiókot a https://bitwarden.com oldalon.
-   A mesterjelszót jól jegyezd meg, azt senki nem tudja
-   visszaállítani helyetted.
-2. Indítsd a "Bitwarden bekapcsolasa.exe"-t (előtte zárd be
-   teljesen a böngészőt), majd kattints a Bitwarden ikonra az
-   eszköztáron, és jelentkezz be a fiókoddal.
-3. Ha a jelszavaid eddig a Chrome-ban voltak:
-   a) Chrome-ban: Beállítások -> Automatikus kitöltés ->
-      Google Jelszókezelő -> Beállítások -> Jelszavak
-      exportálása. Ez egy CSV fájlt ment le.
-   b) A Bitwarden webes felületén (vault.bitwarden.com):
-      Eszközök (Tools) -> Importálás (Import data) ->
-      formátum: Chrome (csv), és töltsd fel a CSV fájlt.
-   c) FONTOS: az exportált CSV-ben minden jelszavad olvashatóan
-      benne van. Soha ne küldd el senkinek, és importálás után
-      azonnal töröld a fájlt a gépedről.
-4. Ezután a Bitwarden ikonra kattintva, vagy a bejelentkezési
-   mezőnél megjelenő Bitwarden gombra kattintva kitölti a
-   felhasználónevet és a jelszót. Telefonra is telepítheted a
-   Bitwarden appot ugyanazzal a fiókkal, ott is működik.
+Chrome jelszavak átvétele exportálás nélkül:
+- Első indításkor a VANTA megkérdezi, átvegye-e a Chrome-ban
+  mentett jelszavaidat. Igen esetén automatikusan átkerülnek
+  a VANTA saját jelszókezelőjébe, a gépeden maradnak.
+- Ha néhány jelszó nem jelenik meg (Chrome újabb védelme),
+  tartalék út: Chrome -> Beállítások -> Automatikus kitöltés
+  -> Google Jelszókezelő -> Beállítások -> Jelszavak
+  exportálása (CSV), majd VANTA -> villam://password-manager
+  -> Beállítások -> Jelszavak importálása, válaszd a CSV-t.
+  A CSV-t import után azonnal töröld, olvashatóak benne a
+  jelszavak, senkinek ne küldd el.
 
-Megjegyzés: csak a jelszavak szinkronizálódnak. A könyvjelzők
-és az előzmények nem szinkronizálódnak a Google fiókoddal.
+Bitwarden továbbra is elérhető opcionálisan a
+"Bitwarden bekapcsolasa.exe" indítóval, ha telefonnal is
+szinkronizálnál, de alapból nem kell.
 
 Gaming mód (kevés RAM, gyors aktív fül)
 ---------------------------------------

@@ -281,6 +281,17 @@ func syncProfileDefaults(profile string) bool {
 		changed = true
 	}
 
+	// --- built-in password manager (own, like Google's) ---
+	// Save offer + autofill on by default (user request
+	// 2026-12-20). Only missing values are filled, so a deliberate
+	// off in settings survives.
+	fill(profilePrefs, "password_manager_enabled", true)
+	fill(root, "credentials_enable_service", true)
+	fill(root, "credentials_enable_autosignin", true)
+	autofill := getMap(root, "autofill")
+	fill(autofill, "profile_enabled", true)
+	fill(autofill, "credit_card_enabled", false)
+
 	// --- NetMozi/Megnezed popup allowance ---
 	popups := getMap(getMap(getMap(profilePrefs,
 		"content_settings"), "exceptions"), "popups")
