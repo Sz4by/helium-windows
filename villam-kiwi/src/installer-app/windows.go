@@ -80,9 +80,9 @@ func windowsPaths() paths {
 const (
 	hkeyCurrentUser  = 0x80000001
 	hkeyLocalMachine = 0x80000002
-	keyAllAccess    = 0xF003F
-	regSZ           = 1
-	regDWORD        = 4
+	keyAllAccess     = 0xF003F
+	regSZ            = 1
+	regDWORD         = 4
 )
 
 func regSetString(subkey, name, value string) error {
@@ -146,27 +146,43 @@ func regDeleteTree(subkey string) {
 // policy paths are written; a wrong path is inert. The prepopulated
 // DuckDuckGo entry may still exist in the engine list, but it is
 // not the default and cannot be selected while the policy stands.
-func writeSearchPolicy() {
+var searchPolicyErr error
+
+func writeSearchPolicy() error {
 	// HKLM first: the installer runs elevated, and machine policy is
 	// what Chromium-family browsers reliably honour (Linux proof
 	// 2026-12-20: machine managed policy flipped the omnibox from
 	// DuckDuckGo to Google; HKCU-only did not land on the user PC).
 	// HKCU is written too as a fallback.
+	var firstErr error
 	for _, root := range []uintptr{hkeyLocalMachine, hkeyCurrentUser} {
 		for _, base := range []string{`Software\Policies\Chromium`, `Software\Policies\Helium`} {
-			regSetDWORDRoot(root, base, "DefaultSearchProviderEnabled", 1)
-			regSetStringRoot(root, base, "DefaultSearchProviderName", "Google")
-			regSetStringRoot(root, base, "DefaultSearchProviderKeyword", "google.com")
-			regSetStringRoot(root, base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu")
-			regSetStringRoot(root, base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu")
-			regSetStringRoot(root, base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico")
+			for _, w := range []error{
+				regSetDWORDRoot(root, base, "DefaultSearchProviderEnabled", 1),
+				regSetStringRoot(root, base, "DefaultSearchProviderName", "Google"),
+				regSetStringRoot(root, base, "DefaultSearchProviderKeyword", "google.com"),
+				regSetStringRoot(root, base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu"),
+				regSetStringRoot(root, base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu"),
+				regSetStringRoot(root, base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico"),
+			} {
+				if w != nil && firstErr == nil {
+					firstErr = w
+				}
+			}
 		}
 	}
+	if firstErr != nil {
+		logf("Google kereső policy részben sikertelen (nem fatális): %v", firstErr)
+		return firstErr
+	}
 	logf("Google kereső policy beírva (HKLM+HKCU)")
+	return nil
 }
 
 func writeRegistry(p paths) error {
-	writeSearchPolicy()
+	// Policy failure must never stop the install: log and continue,
+	// the done page reports it.
+	searchPolicyErr = writeSearchPolicy()
 	_, total, _ := payloadInfo(payloadZip)
 	estKB := int(total / 1024)
 	if err := regSetString(`Software\VANTA`, "InstallDir", p.InstallDir); err != nil {
@@ -348,7 +364,7 @@ func processExePath(pid int) string {
 // closeOwnBrowsers closes VANTA/Villam Kiwi processes from the install
 // folders and waits until their file locks are released.
 func closeOwnBrowsers(p paths, prog progressFn) error {
-	own := selectOwnProcesses(p, listProcesses(), os.Getpid())
+	own := selectOwnProcesses(p, listProcesses(), os.Getpid(), os.Getppid())
 	if len(own) == 0 && runningBrowser(p) == "" {
 		return nil
 	}
@@ -371,12 +387,12 @@ func closeOwnBrowsers(p paths, prog progressFn) error {
 	proc(user32, "EnumWindows").Call(cb, 0)
 	// Wait briefly for graceful exit, then terminate what remains.
 	for i := 0; i < 30; i++ {
-		if len(selectOwnProcesses(p, listProcesses(), os.Getpid())) == 0 {
+		if len(selectOwnProcesses(p, listProcesses(), os.Getpid(), os.Getppid())) == 0 {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	for _, pr := range selectOwnProcesses(p, listProcesses(), os.Getpid()) {
+	for _, pr := range selectOwnProcesses(p, listProcesses(), os.Getpid(), os.Getppid()) {
 		const processTerminate = 0x0001
 		h, _, _ := proc(kernel32dll, "OpenProcess").Call(processTerminate, 0, uintptr(pr.PID))
 		if h != 0 {
@@ -386,7 +402,7 @@ func closeOwnBrowsers(p paths, prog progressFn) error {
 	}
 	// Wait for processes and file locks to clear (max ~10s).
 	for i := 0; i < 100; i++ {
-		if len(selectOwnProcesses(p, listProcesses(), os.Getpid())) == 0 && runningBrowser(p) == "" {
+		if len(selectOwnProcesses(p, listProcesses(), os.Getpid(), os.Getppid())) == 0 && runningBrowser(p) == "" {
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -412,9 +428,12 @@ func doInstall(p paths, prog progressFn) error {
 	// Close background VANTA processes ourselves first; on a locked
 	// file mid-install, close again and retry once automatically.
 	closeOwn := func() error { return closeOwnBrowsers(p, prog) }
+	logf("futó VANTA folyamatok bezárása indul")
 	if err := closeOwn(); err != nil {
+		logf("HIBA futó VANTA bezárása: %v", err)
 		return err
 	}
+	logf("futó VANTA bezárása kész")
 	if err := installWithAutoClose(func() error {
 		return installFilesVerified(payloadZip, p, prog, true)
 	}, closeOwn); err != nil {
@@ -432,13 +451,17 @@ func doInstall(p paths, prog progressFn) error {
 	if prog != nil {
 		prog(96, installSteps[4])
 	}
+	logf("profil beállítása kész, eltávolító másolása indul")
 	if err := copySelfTo(filepath.Join(p.InstallDir, "Uninstall.exe")); err != nil {
+		logf("HIBA eltávolító másolása: %v", err)
 		return fmt.Errorf("az eltávolító másolása nem sikerült: %w", err)
 	}
+	logf("parancsikonok létrehozása indul")
 	if err := createShortcuts(p); err != nil {
 		logf("HIBA parancsikon: %v", err)
 		return err
 	}
+	logf("registry és kereső policy írása indul")
 	if err := writeRegistry(p); err != nil {
 		logf("HIBA registry: %v", err)
 		return err

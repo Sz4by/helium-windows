@@ -273,13 +273,16 @@ func (a *app) paint(dc uintptr) {
 		if _, err := os.Stat(a.p.OldDir); err == nil {
 			msg += "\nHa a tálcán régi Villám Kiwi ikon van, azt töröld — az a régit indítaná."
 		}
+		if searchPolicyErr != nil {
+			msg += "\nA Google kereső beállítása nem sikerült teljesen — részletek a telepito-naplo.txt fájlban."
+		}
 		if runningBrowser(a.p) != "" {
 			msg += "\nFigyelem: egy böngésző még fut — zárd be, és a VANTA indítása gombbal indítsd az újat."
 		}
 	}
 	// Message panel + line-by-line painting: the status/error text
 	// is always visible above the progress bar, in every state.
-	panel := rect{60, 308, winW - 120, 82}
+	panel := rect{60, 300, winW - 120, 90}
 	border := darkGray
 	if m.State == uiError || m.State == uiRunning {
 		border = rgb(150, 150, 158)

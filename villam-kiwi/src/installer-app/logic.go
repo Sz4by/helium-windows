@@ -418,7 +418,8 @@ func copyTreeProgress(src, dest string, from, to int, status string, prog progre
 		}
 		defer in.Close()
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
+			logf("HIBA profil másolás mappa: %s: %v", rel, err)
+			return fmt.Errorf("%s: %w", rel, err)
 		}
 		makeWritable(target)
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
@@ -523,8 +524,10 @@ func installFilesVerified(payload []byte, p paths, prog progressFn, verified boo
 		prog(2, installSteps[1])
 	}
 	if err := os.MkdirAll(p.InstallDir, 0o755); err != nil {
+		logf("HIBA telepítési mappa: %v", err)
 		return err
 	}
+	logf("gyökérfájlok kicsomagolása indul")
 	rootSet := map[string]bool{}
 	for _, f := range rootFiles {
 		rootSet[f] = true
@@ -532,8 +535,10 @@ func installFilesVerified(payload []byte, p paths, prog progressFn, verified boo
 	if err := extractPayload(payload, p.InstallDir, func(name string) bool {
 		return rootSet[name]
 	}, 2, 6, installSteps[1], prog); err != nil {
+		logf("HIBA gyökérfájlok: %v", err)
 		return err
 	}
+	logf("gyökérfájlok kész")
 
 	if prog != nil {
 		prog(6, installSteps[2])
@@ -760,7 +765,7 @@ func formatInstallError(err error) string {
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg = strings.TrimSpace(err.Error())
 	}
-	const maxRunes = 55
+	const maxRunes = 42
 	if r := []rune(msg); len(r) > maxRunes {
 		msg = string(r[:maxRunes]) + "…"
 	}
@@ -875,10 +880,16 @@ func isOwnProcess(p paths, exePath string) bool {
 
 // selectOwnProcesses filters a process list to closable own processes,
 // never the installer itself.
-func selectOwnProcesses(p paths, procs []processInfo, selfPID int) []processInfo {
+func selectOwnProcesses(p paths, procs []processInfo, selfPID int, excludePIDs ...int) []processInfo {
+	excluded := map[int]bool{selfPID: true}
+	for _, pid := range excludePIDs {
+		if pid > 0 {
+			excluded[pid] = true
+		}
+	}
 	var out []processInfo
 	for _, pr := range procs {
-		if pr.PID <= 0 || pr.PID == selfPID {
+		if pr.PID <= 0 || excluded[pr.PID] {
 			continue
 		}
 		if isOwnProcess(p, pr.ExePath) {

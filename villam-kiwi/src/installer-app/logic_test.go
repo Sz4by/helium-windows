@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
@@ -670,5 +671,29 @@ func TestCorruptPayloadStopsBeforeTouching(t *testing.T) {
 		func(string) bool { return true }, 0, 100, "", nil)
 	if err == nil || !strings.Contains(err.Error(), corruptPayloadMessage) {
 		t.Fatalf("NUL name extract: %v", err)
+	}
+}
+
+func TestAutoCloseExcludesSelfAndParent(t *testing.T) {
+	p := paths{InstallDir: `C:\Users\Szaby\AppData\Local\VANTA`}
+	procs := []processInfo{
+		{PID: 100, ExePath: `C:\Users\Szaby\AppData\Local\VANTA\Vanta.exe`},
+		{PID: 200, ExePath: `C:\Users\Szaby\AppData\Local\VANTA\Browser\VantaBrowser.exe`},
+		{PID: 300, ExePath: `C:\Users\Szaby\AppData\Local\VANTA\Vanta-Gaming.exe`},
+	}
+	got := selectOwnProcesses(p, procs, 100, 200)
+	if len(got) != 1 || got[0].PID != 300 {
+		t.Fatalf("self+parent must be excluded, got %+v", got)
+	}
+}
+
+func TestErrorMessageLinesFitPanel(t *testing.T) {
+	err := fmt.Errorf("Vanta.exe: open C:\\Users\\Szaby\\AppData\\Local\\VANTA\\Vanta.exe: Access is denied")
+	lines := wrapMessageLines(formatInstallError(err), 64)
+	if len(lines) > 4 {
+		t.Fatalf("error lines overflow panel: %d %q", len(lines), lines)
+	}
+	if len(lines) == 0 || lines[0] == "" {
+		t.Fatalf("first error line missing: %q", lines)
 	}
 }
