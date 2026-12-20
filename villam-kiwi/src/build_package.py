@@ -42,19 +42,47 @@ tm = json.load(open(theme_manifest))
 # Black frame (user choice 2026-12-20: black frame, blue accent);
 # proven in build/black-exp p-themeblack: frame #000000, toolbar #050505.
 tm['theme']['colors'].update({'toolbar': [5,5,5], 'omnibox_background': [16,16,16],
-    'button_background': [255,255,255], 'frame': [0,0,0], 'frame_inactive': [8,8,8],
+    # button_background paints the Windows caption buttons
+    # (minimise/maximise/close): white here made them white blocks
+    # on the black frame (user screenshot 2026-12-20), keep black.
+    'button_background': [0,0,0], 'control_background': [0,0,0],
+    'frame': [0,0,0], 'frame_inactive': [8,8,8],
     'frame_incognito': [0,0,0], 'frame_incognito_inactive': [8,8,8],
     'ntp_background': [0,0,0], 'ntp_header': [5,5,5],
     'tab_background_text': [255,255,255], 'tab_background_text_inactive': [255,255,255],
     'tab_background': [0,0,0], 'background_tab': [0,0,0]})
 tm['theme'].setdefault('tints', {}).update({'frame': [0,0,0.0], 'background_tab': [0,0,0.0]})
-tm['version'] = '1.4'
+tm['version'] = '1.5'
 tm['name'] = 'VANTA Monochrome'
 tm['homepage_url'] = 'https://szaby.pages.dev/'
 json.dump(tm, open(theme_manifest, 'w'), indent=1)
 cached = os.path.join(ext_root, 'VantaTheme', 'Cached Theme.pak')
 if os.path.exists(cached):
     os.remove(cached)
+
+# VantaNTP: QR fix content script + Google search override. The
+# mandatory DefaultSearchProvider registry policy did not land on
+# the user's Windows (omnibox stayed DuckDuckGo, 2026-12-20), and
+# externally written search prefs are HMAC-reset there; an
+# extension search_provider override is enforced by the browser
+# itself. New tab stays built into resources.pak, no override here.
+ntp_manifest = os.path.join(ext_root, 'VantaNTP', 'manifest.json')
+nm = json.load(open(ntp_manifest))
+nm.pop('chrome_url_overrides', None)
+nm['name'] = 'VANTA QR javítás'
+nm['version'] = '1.6'
+nm['homepage_url'] = 'https://szaby.pages.dev/'
+nm['chrome_settings_overrides'] = {'search_provider': {
+    'name': 'Google', 'keyword': 'google.com',
+    'search_url': 'https://www.google.com/search?q={searchTerms}&hl=hu',
+    'suggest_url': 'https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu',
+    'favicon_url': 'https://www.google.com/favicon.ico',
+    'encoding': 'UTF-8', 'is_default': True}}
+nm['content_scripts'] = [{'matches': ['http://*/*', 'https://*/*'],
+    'js': ['qr-fix.js'], 'run_at': 'document_idle', 'all_frames': True}]
+json.dump(nm, open(ntp_manifest, 'w'), indent=1)
+shutil.copy(os.path.join(ROOT, 'src', 'qr-fix.js'),
+            os.path.join(ext_root, 'VantaNTP', 'qr-fix.js'))
 
 # VANTA icon is generated separately (black rounded square, white V + lightning)
 shutil.copy(os.path.join(ROOT, 'src', 'Vanta.ico'), os.path.join(STAGE, 'Vanta.ico'))

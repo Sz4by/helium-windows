@@ -78,15 +78,20 @@ func windowsPaths() paths {
 // ---------- registry ----------
 
 const (
-	hkeyCurrentUser = 0x80000001
+	hkeyCurrentUser  = 0x80000001
+	hkeyLocalMachine = 0x80000002
 	keyAllAccess    = 0xF003F
 	regSZ           = 1
 	regDWORD        = 4
 )
 
 func regSetString(subkey, name, value string) error {
+	return regSetStringRoot(hkeyCurrentUser, subkey, name, value)
+}
+
+func regSetStringRoot(root uintptr, subkey, name, value string) error {
 	var key uintptr
-	r, _, _ := proc(advapi32, "RegCreateKeyExW").Call(hkeyCurrentUser,
+	r, _, _ := proc(advapi32, "RegCreateKeyExW").Call(root,
 		uintptr(unsafe.Pointer(utf16(subkey))), 0, 0, 0, keyAllAccess, 0,
 		uintptr(unsafe.Pointer(&key)), 0)
 	if r != 0 {
@@ -104,8 +109,12 @@ func regSetString(subkey, name, value string) error {
 }
 
 func regSetDWORD(subkey, name string, value uint32) error {
+	return regSetDWORDRoot(hkeyCurrentUser, subkey, name, value)
+}
+
+func regSetDWORDRoot(root uintptr, subkey, name string, value uint32) error {
 	var key uintptr
-	r, _, _ := proc(advapi32, "RegCreateKeyExW").Call(hkeyCurrentUser,
+	r, _, _ := proc(advapi32, "RegCreateKeyExW").Call(root,
 		uintptr(unsafe.Pointer(utf16(subkey))), 0, 0, 0, keyAllAccess, 0,
 		uintptr(unsafe.Pointer(&key)), 0)
 	if r != 0 {
@@ -138,14 +147,22 @@ func regDeleteTree(subkey string) {
 // DuckDuckGo entry may still exist in the engine list, but it is
 // not the default and cannot be selected while the policy stands.
 func writeSearchPolicy() {
-	for _, base := range []string{`Software\Policies\Chromium`, `Software\Policies\Helium`} {
-		regSetDWORD(base, "DefaultSearchProviderEnabled", 1)
-		regSetString(base, "DefaultSearchProviderName", "Google")
-		regSetString(base, "DefaultSearchProviderKeyword", "google.com")
-		regSetString(base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu")
-		regSetString(base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu")
-		regSetString(base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico")
+	// HKLM first: the installer runs elevated, and machine policy is
+	// what Chromium-family browsers reliably honour (Linux proof
+	// 2026-12-20: machine managed policy flipped the omnibox from
+	// DuckDuckGo to Google; HKCU-only did not land on the user PC).
+	// HKCU is written too as a fallback.
+	for _, root := range []uintptr{hkeyLocalMachine, hkeyCurrentUser} {
+		for _, base := range []string{`Software\Policies\Chromium`, `Software\Policies\Helium`} {
+			regSetDWORDRoot(root, base, "DefaultSearchProviderEnabled", 1)
+			regSetStringRoot(root, base, "DefaultSearchProviderName", "Google")
+			regSetStringRoot(root, base, "DefaultSearchProviderKeyword", "google.com")
+			regSetStringRoot(root, base, "DefaultSearchProviderSearchURL", "https://www.google.com/search?q={searchTerms}&hl=hu")
+			regSetStringRoot(root, base, "DefaultSearchProviderSuggestURL", "https://www.google.com/complete/search?client=chrome&q={searchTerms}&hl=hu")
+			regSetStringRoot(root, base, "DefaultSearchProviderIconURL", "https://www.google.com/favicon.ico")
+		}
 	}
+	logf("Google kereső policy beírva (HKLM+HKCU)")
 }
 
 func writeRegistry(p paths) error {
