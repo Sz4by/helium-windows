@@ -188,3 +188,71 @@ func TestSelfInstallSimulation(t *testing.T) {
 		t.Fatal("profile removed by uninstall")
 	}
 }
+
+// Progress must move in small steps even inside one huge file
+// (chrome.dll): chunked copy, not one io.Copy per file.
+func TestProgressDensity(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, name := range rootFiles {
+		w, _ := zw.Create(name)
+		w.Write([]byte("x"))
+	}
+	w, _ := zw.Create("Browser/big.bin")
+	chunk := bytes.Repeat([]byte{0xAB}, 1<<20)
+	for i := 0; i < 24; i++ { // 24 MB single file
+		w.Write(chunk)
+	}
+	w, _ = zw.Create("Profile/Default/Preferences")
+	w.Write([]byte("{}"))
+	zw.Close()
+
+	base := t.TempDir()
+	p := defaultPaths(base, filepath.Join(base, "Desktop"), filepath.Join(base, "Programs"))
+	var events []int
+	err := installFiles(buf.Bytes(), p, func(percent int, status string) {
+		if status == installSteps[2] {
+			events = append(events, percent)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) < 15 {
+		t.Fatalf("too few progress events inside big file: %d (%v)", len(events), events)
+	}
+	for i := 1; i < len(events); i++ {
+		if events[i] < events[i-1] {
+			t.Fatalf("percent went backwards: %v", events)
+		}
+		if events[i]-events[i-1] > 6 {
+			t.Fatalf("percent jumped %d -> %d (bar would look frozen)", events[i-1], events[i])
+		}
+	}
+}
+
+// The embedded logo must actually decode (PNG decoder registered)
+// and contain the white V.
+func TestLogoDecodes(t *testing.T) {
+	b, err := os.ReadFile("logo.png")
+	if err != nil {
+		t.Skipf("logo.png missing: %v", err)
+	}
+	img, err := decodeLogo(b)
+	if err != nil {
+		t.Fatalf("logo does not decode: %v", err)
+	}
+	bounds := img.Bounds()
+	white := 0
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			if a > 0x8000 && r > 0xE000 && g > 0xE000 && bl > 0xE000 {
+				white++
+			}
+		}
+	}
+	if white < 500 {
+		t.Fatalf("white V pixels: %d, logo would be invisible", white)
+	}
+}

@@ -7,11 +7,19 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"image"
+	_ "image/png" // logo.png decoder; without this image.Decode fails and no logo is drawn
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// decodeLogo decodes the embedded VANTA logo PNG.
+func decodeLogo(png []byte) (image.Image, error) {
+	img, _, err := image.Decode(bytes.NewReader(png))
+	return img, err
+}
 
 const (
 	appName    = "VANTA"
@@ -170,24 +178,49 @@ func extractPayload(payload []byte, dest string, include func(name string) bool,
 			rc.Close()
 			return err
 		}
-		n, copyErr := io.Copy(out, rc)
+		// Chunked copy: a single io.Copy of chrome.dll (hundreds of MB)
+		// would freeze the progress bar for the whole file.
+		buf := make([]byte, 1<<20)
+		var copyErr error
+		for {
+			var n int
+			n, copyErr = rc.Read(buf)
+			if n > 0 {
+				if _, werr := out.Write(buf[:n]); werr != nil {
+					copyErr = werr
+					break
+				}
+				done += int64(n)
+				if prog != nil && total > 0 {
+					prog(from+int(int64(to-from)*done/total), status)
+				}
+			}
+			if copyErr != nil {
+				break
+			}
+		}
 		rc.Close()
 		closeErr := out.Close()
-		if copyErr != nil {
+		if copyErr != nil && copyErr != io.EOF {
 			return copyErr
 		}
 		if closeErr != nil {
 			return closeErr
 		}
-		done += n
-		if prog != nil && total > 0 {
-			prog(from+int(int64(to-from)*done/total), status)
-		}
 	}
 	return nil
 }
 
-func copyTree(src, dest string) error {
+// copyTreeProgress copies a tree in chunks, reporting byte progress so
+// profile migration also keeps the bar moving.
+func copyTreeProgress(src, dest string, from, to int, status string, prog progressFn) error {
+	var total, done int64
+	filepath.Walk(src, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			total += info.Size()
+		}
+		return nil
+	})
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -212,9 +245,27 @@ func copyTree(src, dest string) error {
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.Copy(out, in)
+		buf := make([]byte, 1<<20)
+		var copyErr error
+		for {
+			var n int
+			n, copyErr = in.Read(buf)
+			if n > 0 {
+				if _, werr := out.Write(buf[:n]); werr != nil {
+					copyErr = werr
+					break
+				}
+				done += int64(n)
+				if prog != nil && total > 0 {
+					prog(from+int(int64(to-from)*done/total), status)
+				}
+			}
+			if copyErr != nil {
+				break
+			}
+		}
 		closeErr := out.Close()
-		if copyErr != nil {
+		if copyErr != nil && copyErr != io.EOF {
 			return copyErr
 		}
 		return closeErr
@@ -314,7 +365,7 @@ func installFiles(payload []byte, p paths, prog progressFn) error {
 	case profileKeep:
 		// Never overwrite user data.
 	case profileMigrate:
-		if err := copyTree(filepath.Join(p.OldDir, "Profile"), filepath.Join(p.InstallDir, "Profile")); err != nil {
+		if err := copyTreeProgress(filepath.Join(p.OldDir, "Profile"), filepath.Join(p.InstallDir, "Profile"), 88, 94, installSteps[3], prog); err != nil {
 			return fmt.Errorf("a profil átköltöztetése nem sikerült: %w", err)
 		}
 	case profileFresh:

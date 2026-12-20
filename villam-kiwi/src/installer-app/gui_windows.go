@@ -7,14 +7,15 @@ package main
 // texts, no wizard. Chrome-installer style, but VANTA.
 
 import (
-	"bytes"
 	"fmt"
-	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -53,6 +54,10 @@ const (
 )
 
 type app struct {
+	// mu guards percent/status/errText: the install goroutine writes
+	// them, the window thread reads them on wmApp* messages. No raw
+	// pointers cross threads via PostMessage (GC could free them).
+	mu        sync.Mutex
 	hwnd      uintptr
 	p         paths
 	uninstall bool
@@ -181,7 +186,7 @@ func drawText(dc uintptr, text string, r rect, size int, bold bool, color uintpt
 
 // makeLogoDC decodes the embedded PNG into a 32bpp DIB for AlphaBlend.
 func (a *app) makeLogoDC() {
-	img, _, err := image.Decode(bytes.NewReader(logoPNG))
+	img, err := decodeLogo(logoPNG)
 	if err != nil {
 		return
 	}
@@ -225,6 +230,9 @@ func (a *app) makeLogoDC() {
 }
 
 func (a *app) paint(dc uintptr) {
+	a.mu.Lock()
+	percent, status, errText := a.percent, a.status, a.errText
+	a.mu.Unlock()
 	black := rgb(5, 5, 6)
 	white := rgb(255, 255, 255)
 	gray := rgb(168, 168, 175)
@@ -233,11 +241,18 @@ func (a *app) paint(dc uintptr) {
 	// subtle border
 	roundRect(dc, rect{1, 1, winW - 2, winH - 2}, 18, black, darkGray)
 
-	// close X
+	// close X (dimmed/disabled while installing)
 	cr := closeRect()
-	drawText(dc, "✕", cr, 17, false, gray, true)
+	xColor := gray
+	if a.st == stWorking {
+		xColor = rgb(64, 64, 70)
+	}
+	drawText(dc, "✕", cr, 17, false, xColor, true)
 
-	// logo
+	// logo (fallback: big white V, never an empty space)
+	if a.logoDC == 0 {
+		drawText(dc, "V", rect{0, 44, winW, 132}, 110, true, white, true)
+	}
 	if a.logoDC != 0 {
 		size := 132
 		type blendFunc struct{ op, flags, alpha, format byte }
@@ -261,11 +276,11 @@ func (a *app) paint(dc uintptr) {
 	}
 
 	// status / message
-	msg := a.status
+	msg := status
 	if a.st == stRunning {
 		msg = "A VANTA (vagy a régi Villám Kiwi) még fut.\nZárd be teljesen a böngészőt, utána nyomd meg az Ismét gombot.\nA profilod, beállításaid és szűrőid megmaradnak."
 	} else if a.st == stError {
-		msg = a.errText
+		msg = errText
 	} else if a.st == stDone && !a.uninstall {
 		msg = "VANTA kész. A profilod és beállításaid megmaradtak."
 		if _, err := os.Stat(a.p.OldDir); err == nil {
@@ -286,11 +301,11 @@ func (a *app) paint(dc uintptr) {
 	if a.st != stConfirmUninstall {
 		track := rect{90, 398, winW - 180, 8}
 		roundRect(dc, track, 8, rgb(30, 30, 34), rgb(30, 30, 34))
-		fw := track.w * a.percent / 100
+		fw := track.w * percent / 100
 		if fw > 0 {
 			roundRect(dc, rect{track.x, track.y, fw, track.h}, 8, white, white)
 		}
-		drawText(dc, fmt.Sprintf("%d%%", a.percent), rect{winW - 170, 410, 80, 24}, 14, true, gray, false)
+		drawText(dc, fmt.Sprintf("%d%%", percent), rect{winW - 170, 410, 80, 24}, 14, true, gray, false)
 	}
 
 	// buttons
@@ -312,22 +327,36 @@ func (a *app) paint(dc uintptr) {
 }
 
 func (a *app) invalidate() {
-	proc(user32, "InvalidateRect").Call(a.hwnd, 0, 1)
+	proc(user32, "InvalidateRect").Call(a.hwnd, 0, 0) // double-buffered: no erase
 }
 
+// startWork runs the install on its own goroutine; the window thread
+// only pumps messages and paints, so the window never ghosts/fades.
 func (a *app) startWork() {
 	a.st = stWorking
+	a.mu.Lock()
 	a.percent = 0
 	if a.uninstall {
 		a.status = "Eltávolítás…"
 	} else {
 		a.status = installSteps[0]
 	}
+	a.mu.Unlock()
 	a.invalidate()
 	go func() {
+		lastPercent, lastStatus := -1, ""
+		var lastPost time.Time
 		prog := func(percent int, status string) {
-			proc(user32, "PostMessageW").Call(a.hwnd, wmAppProg, uintptr(percent),
-				uintptr(unsafe.Pointer(utf16(status))))
+			a.mu.Lock()
+			a.percent, a.status = percent, status
+			a.mu.Unlock()
+			// Throttle repaints: percent/status change or 80 ms.
+			if percent == lastPercent && status == lastStatus &&
+				time.Since(lastPost) < 80*time.Millisecond {
+				return
+			}
+			lastPercent, lastStatus, lastPost = percent, status, time.Now()
+			proc(user32, "PostMessageW").Call(a.hwnd, wmAppProg, 0, 0)
 		}
 		if !a.uninstall {
 			if runningBrowser(a.p) != "" {
@@ -342,8 +371,10 @@ func (a *app) startWork() {
 			err = doInstall(a.p, prog)
 		}
 		if err != nil {
-			proc(user32, "PostMessageW").Call(a.hwnd, wmAppError, 0,
-				uintptr(unsafe.Pointer(utf16("Hiba történt: "+err.Error()+"\nA telepítés félbemaradhatott — nyomd meg az Ismét gombot."))))
+			a.mu.Lock()
+			a.errText = "Hiba történt: " + err.Error() + "\nA telepítés félbemaradhatott — nyomd meg az Ismét gombot."
+			a.mu.Unlock()
+			proc(user32, "PostMessageW").Call(a.hwnd, wmAppError, 0, 0)
 			return
 		}
 		proc(user32, "PostMessageW").Call(a.hwnd, wmAppDone, 0, 0)
@@ -368,14 +399,13 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		proc(user32, "EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps[0])))
 		return 0
 	case wmAppProg:
-		a.percent = int(wParam)
-		if lParam != 0 {
-			a.status = syscall.UTF16ToString((*[512]uint16)(unsafe.Pointer(lParam))[:])
-		}
 		a.invalidate()
 		return 0
 	case wmAppDone:
-		a.st, a.percent = stDone, 100
+		a.st = stDone
+		a.mu.Lock()
+		a.percent = 100
+		a.mu.Unlock()
 		a.invalidate()
 		return 0
 	case wmAppRunning:
@@ -384,9 +414,6 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmAppError:
 		a.st = stError
-		if lParam != 0 {
-			a.errText = syscall.UTF16ToString((*[1024]uint16)(unsafe.Pointer(lParam))[:])
-		}
 		a.invalidate()
 		return 0
 	case wmMouseMove:
@@ -397,7 +424,7 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 				hover = i
 			}
 		}
-		if closeRect().contains(x, y) {
+		if closeRect().contains(x, y) && a.st != stWorking {
 			hover = 99
 		}
 		if hover != a.hover {
@@ -414,8 +441,10 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmLButtonDn:
 		x, y := int(int16(lParam)), int(int16(lParam>>16))
 		if closeRect().contains(x, y) {
-			proc(user32, "DestroyWindow").Call(hwnd)
-			return 0
+			if a.st != stWorking {
+				proc(user32, "DestroyWindow").Call(hwnd)
+			}
+			return 0 // X disabled while installing: never kill mid-install
 		}
 		for _, b := range a.buttons() {
 			if b.r.contains(x, y) {
@@ -444,6 +473,9 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmClose:
+		if a.st == stWorking {
+			return 0 // Alt+F4 disabled while installing
+		}
 		proc(user32, "DestroyWindow").Call(hwnd)
 		return 0
 	case wmDestroy:
@@ -455,6 +487,11 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 }
 
 func runGUI(uninstall bool) int {
+	// The window and its message queue belong to the creating OS
+	// thread. Without locking, Go may migrate this goroutine and
+	// GetMessage waits on the wrong queue: the window stops
+	// repainting and Windows fades it out as "not responding".
+	runtime.LockOSThread()
 	a := &app{p: windowsPaths(), uninstall: uninstall, hover: -1}
 	theApp = a
 	a.makeLogoDC()
