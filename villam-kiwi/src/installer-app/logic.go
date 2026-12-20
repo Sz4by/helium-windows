@@ -244,6 +244,59 @@ func payloadInfo(payload []byte) (files int, totalBytes int64, err error) {
 	return files, totalBytes, nil
 }
 
+// corruptPayloadMessage is shown when the embedded payload fails the
+// pre-install integrity check (the user's download was corrupted:
+// "flate: corrupt input" mid-extraction, then a NUL-byte path).
+const corruptPayloadMessage = "A letöltött telepítő sérült. Töltsd le újra a VANTA-Setup.exe fájlt."
+
+// verifyPayload decompresses every payload entry and checks its CRC
+// and size BEFORE anything is touched on disk, so a corrupted
+// download stops with a clear message instead of half-installing
+// over a working VANTA. Entry names with NUL bytes are rejected.
+func verifyPayload(payload []byte, prog progressFn) error {
+	r, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
+	if err != nil {
+		logf("HIBA payload ellenőrzés: %v", err)
+		return fmt.Errorf("%s (%v)", corruptPayloadMessage, err)
+	}
+	var total, done int64
+	for _, f := range r.File {
+		if !f.FileInfo().IsDir() {
+			total += int64(f.UncompressedSize64)
+		}
+	}
+	for _, f := range r.File {
+		if strings.ContainsRune(f.Name, '\x00') {
+			logf("HIBA payload ellenőrzés: null bájtos fájlnév a csomagban")
+			return fmt.Errorf("%s (null bájtos fájlnév)", corruptPayloadMessage)
+		}
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			logf("HIBA payload ellenőrzés: %s: %v", f.Name, err)
+			return fmt.Errorf("%s (%s: %v)", corruptPayloadMessage, f.Name, err)
+		}
+		n, copyErr := io.Copy(io.Discard, rc)
+		rc.Close()
+		if copyErr != nil {
+			logf("HIBA payload ellenőrzés: %s: %v", f.Name, copyErr)
+			return fmt.Errorf("%s (%s: %v)", corruptPayloadMessage, f.Name, copyErr)
+		}
+		if n != int64(f.UncompressedSize64) {
+			logf("HIBA payload ellenőrzés: %s: méret %d, várt %d", f.Name, n, f.UncompressedSize64)
+			return fmt.Errorf("%s (%s: mérethiba)", corruptPayloadMessage, f.Name)
+		}
+		done += n
+		if prog != nil && total > 0 {
+			prog(int(2*done/total), installSteps[0])
+		}
+	}
+	logf("payload ellenőrzés rendben: %d fájl, %d bájt", len(r.File), total)
+	return nil
+}
+
 // extractPayload writes payload entries under dest. include decides per
 // entry (slash-separated zip name); progress is reported by bytes.
 func extractPayload(payload []byte, dest string, include func(name string) bool, from, to int, status string, prog progressFn) error {
@@ -261,6 +314,10 @@ func extractPayload(payload []byte, dest string, include func(name string) bool,
 	for _, f := range r.File {
 		if f.FileInfo().IsDir() || !include(f.Name) {
 			continue
+		}
+		if strings.ContainsRune(f.Name, '\x00') {
+			logf("HIBA kicsomagolás: null bájtos fájlnév a csomagban")
+			return fmt.Errorf("%s (null bájtos fájlnév)", corruptPayloadMessage)
 		}
 		target := filepath.Join(dest, filepath.FromSlash(f.Name))
 		if !strings.HasPrefix(target, filepath.Clean(dest)+string(os.PathSeparator)) {
@@ -446,7 +503,22 @@ func registryValues(p paths, estimatedSizeKB int) map[string]interface{} {
 // shortcuts/registry, which are Windows-specific). It is also what the
 // self-install simulation test runs on Linux.
 func installFiles(payload []byte, p paths, prog progressFn) error {
+	return installFilesVerified(payload, p, prog, false)
+}
+
+// installFilesVerified runs the install; unless the caller already
+// verified the payload, integrity is checked first, before any
+// existing folder is renamed aside or file overwritten.
+func installFilesVerified(payload []byte, p paths, prog progressFn, verified bool) error {
 	logf("telepítés indul: %s", p.InstallDir)
+	if !verified {
+		if prog != nil {
+			prog(0, installSteps[0])
+		}
+		if err := verifyPayload(payload, prog); err != nil {
+			return err
+		}
+	}
 	if prog != nil {
 		prog(2, installSteps[1])
 	}
@@ -678,6 +750,9 @@ func isLockedError(err error) bool {
 // Locked-file errors get the concrete Hungarian instruction instead
 // of the raw Windows path error.
 func formatInstallError(err error) string {
+	if err != nil && strings.Contains(err.Error(), corruptPayloadMessage) {
+		return corruptPayloadMessage
+	}
 	if isLockedError(err) {
 		return lockedBrowserMessage
 	}

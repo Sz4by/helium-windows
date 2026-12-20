@@ -607,3 +607,68 @@ func TestInstallLogWritten(t *testing.T) {
 		t.Fatalf("log name: %s", path)
 	}
 }
+
+// Corrupted download simulation: payload bytes flipped mid-stream
+// (the user's "flate: corrupt input" log). Verification must stop
+// the install before anything existing is renamed or overwritten.
+func TestCorruptPayloadStopsBeforeTouching(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("Browser/chrome.dll")
+	w.Write(bytes.Repeat([]byte("VANTA"), 200000))
+	w2, _ := zw.Create("Vanta.exe")
+	w2.Write([]byte("launcher"))
+	zw.Close()
+	payload := buf.Bytes()
+	// Flip bytes inside the compressed chrome.dll stream.
+	for i := 100; i < 200 && i < len(payload); i++ {
+		payload[i] ^= 0xFF
+	}
+
+	base := t.TempDir()
+	p := defaultPaths(base, filepath.Join(base, "Desktop"), filepath.Join(base, "Programs"))
+	os.MkdirAll(filepath.Join(p.InstallDir, "Browser"), 0o755)
+	os.WriteFile(filepath.Join(p.InstallDir, "Browser", "chrome.dll"), []byte("old-working"), 0o644)
+	os.WriteFile(filepath.Join(p.InstallDir, "Vanta.exe"), []byte("old-launcher"), 0o644)
+
+	err := installFiles(payload, p, nil)
+	if err == nil {
+		t.Fatal("corrupt payload: want error, got nil")
+	}
+	if !strings.Contains(err.Error(), corruptPayloadMessage) {
+		t.Fatalf("error should carry the Hungarian message: %v", err)
+	}
+	if got := formatInstallError(err); got != corruptPayloadMessage {
+		t.Fatalf("formatted error: %q", got)
+	}
+	b, _ := os.ReadFile(filepath.Join(p.InstallDir, "Browser", "chrome.dll"))
+	if string(b) != "old-working" {
+		t.Fatalf("existing chrome.dll touched: %q", b)
+	}
+	b, _ = os.ReadFile(filepath.Join(p.InstallDir, "Vanta.exe"))
+	if string(b) != "old-launcher" {
+		t.Fatalf("existing launcher touched: %q", b)
+	}
+	entries, _ := os.ReadDir(p.InstallDir)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".regi-") {
+			t.Fatalf("folder renamed aside despite corrupt payload: %s", e.Name())
+		}
+	}
+
+	// NUL-byte entry name is rejected by verification and extraction.
+	var buf2 bytes.Buffer
+	zw2 := zip.NewWriter(&buf2)
+	wn, _ := zw2.Create("Extensions/Bitwarden/content\x00/bootstrap-autofill.js")
+	wn.Write([]byte("x"))
+	zw2.Close()
+	if err := verifyPayload(buf2.Bytes(), nil); err == nil ||
+		!strings.Contains(err.Error(), corruptPayloadMessage) {
+		t.Fatalf("NUL name verify: %v", err)
+	}
+	err = extractPayload(buf2.Bytes(), filepath.Join(base, "out"),
+		func(string) bool { return true }, 0, 100, "", nil)
+	if err == nil || !strings.Contains(err.Error(), corruptPayloadMessage) {
+		t.Fatalf("NUL name extract: %v", err)
+	}
+}

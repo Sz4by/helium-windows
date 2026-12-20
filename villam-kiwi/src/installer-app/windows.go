@@ -384,6 +384,14 @@ func doInstall(p paths, prog progressFn) error {
 	openInstallLog(p)
 	defer closeInstallLog()
 	logf("telepítő indul, cél: %s", p.InstallDir)
+	// Integrity first: a corrupted download must stop before the
+	// running browser is closed or any folder is touched.
+	if prog != nil {
+		prog(0, installSteps[0])
+	}
+	if err := verifyPayload(payloadZip, prog); err != nil {
+		return err
+	}
 	// Close background VANTA processes ourselves first; on a locked
 	// file mid-install, close again and retry once automatically.
 	closeOwn := func() error { return closeOwnBrowsers(p, prog) }
@@ -391,7 +399,7 @@ func doInstall(p paths, prog progressFn) error {
 		return err
 	}
 	if err := installWithAutoClose(func() error {
-		return installFiles(payloadZip, p, prog)
+		return installFilesVerified(payloadZip, p, prog, true)
 	}, closeOwn); err != nil {
 		return err
 	}
