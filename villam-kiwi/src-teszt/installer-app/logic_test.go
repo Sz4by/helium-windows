@@ -96,7 +96,7 @@ func TestPayloadIntegrity(t *testing.T) {
 	var launcherHash string
 	for _, f := range r.File {
 		seen[f.Name] = true
-		if f.Name == "Vanta.exe" {
+		if f.Name == "Vanta-Teszt.exe" {
 			rc, _ := f.Open()
 			buf := new(bytes.Buffer)
 			buf.ReadFrom(rc)
@@ -107,13 +107,14 @@ func TestPayloadIntegrity(t *testing.T) {
 	}
 	for _, want := range append(append([]string{}, rootFiles...),
 		"Browser/VantaBrowser.exe", "Browser/chrome.dll",
+		"Extensions/VantaGX/gx-button.js", "Extensions/VantaGX/manifest.json",
 		"Extensions/VantaNTP/manifest.json", "Extensions/VantaTheme/manifest.json",
 		"Profile/Default/Preferences") {
 		if !seen[want] {
 			t.Fatalf("payload missing %s", want)
 		}
 	}
-	stage, err := os.ReadFile(filepath.Join("..", "..", "build", "VANTA-PC", "Vanta.exe"))
+	stage, err := os.ReadFile(filepath.Join("..", "..", "build", "VANTA-Teszt-PC", "Vanta-Teszt.exe"))
 	if err == nil {
 		h := sha256.Sum256(stage)
 		if hex.EncodeToString(h[:]) != launcherHash {
@@ -143,8 +144,9 @@ func TestSelfInstallSimulation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Vanta.exe", "Browser/VantaBrowser.exe",
-		"Extensions/VantaNTP/ntp.html", "Profile/Default/Preferences", "Vanta.ico"} {
+	for _, want := range []string{"Vanta-Teszt.exe", "Browser/VantaBrowser.exe",
+		"Extensions/VantaGX/gx-button.js", "Extensions/VantaNTP/ntp.html",
+		"Profile/Default/Preferences", "Vanta.ico"} {
 		if _, err := os.Stat(filepath.Join(p.InstallDir, filepath.FromSlash(want))); err != nil {
 			t.Fatalf("clean install missing %s", want)
 		}

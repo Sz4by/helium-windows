@@ -8,7 +8,21 @@ const PANEL = 'http://127.0.0.1:17331/';
 let netMbps = 0;
 const attached = new Set();
 
-chrome.action.onClicked.addListener(() => chrome.tabs.create({url: PANEL}));
+// One panel tab only: focus it if already open (toolbar button and
+// the fixed left-edge GX button on web pages both land here).
+async function openPanel() {
+  const tabs = await chrome.tabs.query({url: PANEL + '*'});
+  if (tabs.length) {
+    await chrome.tabs.update(tabs[0].id, {active: true});
+    await chrome.windows.update(tabs[0].windowId, {focused: true});
+  } else {
+    await chrome.tabs.create({url: PANEL});
+  }
+}
+chrome.action.onClicked.addListener(openPanel);
+chrome.runtime.onMessage.addListener(msg => {
+  if (msg && msg.type === 'vanta-gx-open') openPanel();
+});
 
 async function applyToTab(tabId) {
   if (!tabId) return;

@@ -1,11 +1,36 @@
 {
  "manifest_version": 3,
  "name": "VANTA Teszt Erőforrások",
- "version": "1.0",
+ "version": "1.1",
  "description": "Opera GX-szerű erőforrás-vezérlés: RAM, CPU és hálózat korlát, Gaming mód.",
- "icons": {"128": "icon.png"},
- "action": {"default_title": "Erőforrások", "default_icon": "icon.png"},
- "background": {"service_worker": "background.js"},
- "permissions": ["tabs", "debugger", "alarms"],
- "host_permissions": ["http://127.0.0.1:17331/*"]
+ "icons": {
+  "128": "icon.png"
+ },
+ "action": {
+  "default_title": "Erőforrások",
+  "default_icon": "icon.png"
+ },
+ "background": {
+  "service_worker": "background.js"
+ },
+ "permissions": [
+  "tabs",
+  "debugger",
+  "alarms"
+ ],
+ "host_permissions": [
+  "http://127.0.0.1:17331/*"
+ ],
+ "content_scripts": [
+  {
+   "matches": [
+    "http://*/*",
+    "https://*/*"
+   ],
+   "js": [
+    "gx-button.js"
+   ],
+   "run_at": "document_idle"
+  }
+ ]
 }
