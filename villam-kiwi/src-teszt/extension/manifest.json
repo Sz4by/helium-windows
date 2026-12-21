@@ -1,7 +1,7 @@
 {
  "manifest_version": 3,
  "name": "VANTA Teszt Erőforrások",
- "version": "1.1",
+ "version": "1.2",
  "description": "Opera GX-szerű erőforrás-vezérlés: RAM, CPU és hálózat korlát, Gaming mód.",
  "icons": {
   "128": "icon.png"
@@ -16,7 +16,8 @@
  "permissions": [
   "tabs",
   "debugger",
-  "alarms"
+  "alarms",
+  "sidePanel"
  ],
  "host_permissions": [
   "http://127.0.0.1:17331/*"
@@ -32,5 +33,8 @@
    ],
    "run_at": "document_idle"
   }
- ]
+ ],
+ "side_panel": {
+  "default_path": "panel.html"
+ }
 }

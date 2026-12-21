@@ -10,9 +10,10 @@ import (
 //go:embed panel.html
 var panelHTML []byte
 
-// gxServer serves the resource panel on 127.0.0.1 only and applies
-// every saved change through the apply callback (Job Object limits
-// on Windows). Settings persist in Profile/gx.json.
+// gxServer serves the sidebar panel's config API on 127.0.0.1 only
+// (never shown in the UI) and applies every saved change through
+// the apply callback (Job Object limits on Windows). Settings
+// persist in Profile/gx.json.
 type gxServer struct {
 	profile string
 	apply   func(GXConfig)

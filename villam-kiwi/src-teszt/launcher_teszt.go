@@ -121,9 +121,11 @@ func writeSearchPolicy() {
 
 // VANTA Teszt launcher: same browser as VANTA, separate install dir
 // and profile (%LOCALAPPDATA%\VANTA-Teszt), plus the Opera GX-style
-// resource panel on http://127.0.0.1:17331/ served by this process
-// while the browser runs. RAM/CPU limits go through a Windows Job
-// Object; the network limit is applied by the VantaGX extension.
+// resource panel as the browser sidebar small window (sidePanel,
+// left-aligned; never a page, no local IP shown). This process only
+// serves the panel's local config API while the browser runs.
+// RAM/CPU limits go through a Windows Job Object; the network
+// limit is applied by the VantaGX extension.
 func main() {
 	exe, err := os.Executable()
 	if err != nil {
@@ -178,7 +180,7 @@ func main() {
 	if cfg.Gaming {
 		setBelowNormalPriority(cmd.Process.Pid)
 	}
-	// Stay alive serving the panel until the browser exits. A second
+	// Stay alive serving the panel API until the browser exits. A second
 	// launch hands off to the running browser and exits quickly; the
 	// first launcher keeps serving.
 	_ = cmd.Wait()

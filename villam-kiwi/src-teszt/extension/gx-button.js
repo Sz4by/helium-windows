@@ -2,10 +2,10 @@
 // Opera GX sidebar, so the resource panel is one click away from
 // anywhere. Chromium cannot move its toolbar to the left, so this
 // content script is the left-corner entry point; the toolbar action
-// and the new-tab button stay as extra routes. Hidden on the panel
-// itself and in fullscreen (video).
+// stays as an extra route. The click opens the browser sidebar
+// small window (sidePanel), not a page. Hidden in fullscreen
+// (video).
 (() => {
-  if (location.hostname === '127.0.0.1' && location.port === '17331') return;
   if (document.getElementById('vanta-gx-left')) return;
   const host = document.createElement('div');
   host.id = 'vanta-gx-left';

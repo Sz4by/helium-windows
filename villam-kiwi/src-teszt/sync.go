@@ -161,6 +161,12 @@ func syncProfileDefaults(profile string) bool {
 	fill(getMap(root, "browser"), "show_home_button", true)       // real pref path (audit 2026-12-21: top-level was ignored)
 	fill(getMap(root, "session"), "restore_on_startup", num("5")) // new tab page
 	fill(getMap(root, "bookmark_bar"), "show_on_all_tabs", true)
+	// GX resource panel is the browser sidebar small window on the
+	// LEFT (Opera GX style, user request 2026-12-21: not a page,
+	// no local IP). Chromium's side panel defaults to the right;
+	// is_right_aligned=false moves it to the left corner. Fill
+	// only, so a deliberate later move to the right survives.
+	fill(getMap(root, "side_panel"), "is_right_aligned", false)
 	fill(getMap(root, "ntp"), "shortcuts_visible", false)
 	fill(getMap(root, "browser"), "check_default_browser", false)
 	profilePrefs := getMap(root, "profile")

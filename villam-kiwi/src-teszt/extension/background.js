@@ -1,27 +1,26 @@
-// VANTA Teszt GX: toolbar button opens the resource panel served by
-// the launcher; the network limit is applied per tab through the
-// DevTools protocol (Network.emulateNetworkConditions), the only
-// real throttling route Chromium exposes. While a network limit is
-// active the browser shows its debugging banner; RAM/CPU limits are
-// enforced by the launcher's Windows Job Object, not here.
+// VANTA Teszt GX: the resource panel is the browser's own sidebar
+// small window (sidePanel API, Opera GX style, left-aligned via
+// the side_panel.is_right_aligned=false pref the launcher seeds),
+// never a web page or tab and no local IP is shown. The network
+// limit is applied per tab through the DevTools protocol
+// (Network.emulateNetworkConditions), the only real throttling
+// route Chromium exposes. While a network limit is active the
+// browser shows its debugging banner; RAM/CPU limits are enforced
+// by the launcher's Windows Job Object, not here. The launcher's
+// local API is only polled for the network value.
 const PANEL = 'http://127.0.0.1:17331/';
 let netMbps = 0;
 const attached = new Set();
 
-// One panel tab only: focus it if already open (toolbar button and
-// the fixed left-edge GX button on web pages both land here).
-async function openPanel() {
-  const tabs = await chrome.tabs.query({url: PANEL + '*'});
-  if (tabs.length) {
-    await chrome.tabs.update(tabs[0].id, {active: true});
-    await chrome.windows.update(tabs[0].windowId, {focused: true});
-  } else {
-    await chrome.tabs.create({url: PANEL});
+chrome.sidePanel.setPanelBehavior({openPanelOnActionClick: true}).catch(() => {});
+// The fixed left-edge GX button on web pages lands here; the click
+// gesture carries through the runtime message, so sidePanel.open
+// is allowed. Clicking again while open keeps it focused; the
+// panel's own X (and the sidebar header X) closes it.
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && msg.type === 'vanta-gx-open' && sender.tab) {
+    chrome.sidePanel.open({windowId: sender.tab.windowId}).catch(() => {});
   }
-}
-chrome.action.onClicked.addListener(openPanel);
-chrome.runtime.onMessage.addListener(msg => {
-  if (msg && msg.type === 'vanta-gx-open') openPanel();
 });
 
 async function applyToTab(tabId) {

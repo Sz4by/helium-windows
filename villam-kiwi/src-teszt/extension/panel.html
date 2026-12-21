@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Erőforrások</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#000;--card:#101010;--line:rgba(255,255,255,.14);--text:#fff;--muted:#a8a8a8;--accent:#8ab4ff;--btn:#fff;--btntext:#000}
+@media(prefers-color-scheme:light){:root{--bg:#f4f4f4;--card:#fff;--line:rgba(0,0,0,.14);--text:#111;--muted:#555;--accent:#1a56db;--btn:#111;--btntext:#fff}}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;padding:20px 16px}
+.head{display:flex;align-items:center;gap:11px}
+.logo{width:44px;height:44px;flex:none;border-radius:13px;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:800;box-shadow:0 0 0 1px var(--line)}
+@media(prefers-color-scheme:light){.logo{background:#111}}
+h1{font-size:21px;margin:0}
+#close{margin-left:auto;width:34px;height:34px;flex:none;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--text);font-size:16px;cursor:pointer;padding:0}
+.sub{color:var(--muted);margin:12px 0 18px;font-size:13px;line-height:1.45}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:14px}
+label{font-weight:600;font-size:15px}.hint{color:var(--muted);font-size:12.5px;margin-top:3px;line-height:1.4}
+.val{font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--accent);margin:12px 0 2px;height:26px}
+.switch{position:relative;width:50px;height:29px;flex:none}
+.switch input{opacity:0;width:100%;height:100%;position:absolute;margin:0;cursor:pointer}
+.track{position:absolute;inset:0;border-radius:999px;background:var(--line);transition:.15s;pointer-events:none}
+.track:after{content:"";position:absolute;top:3px;left:3px;width:23px;height:23px;border-radius:50%;background:var(--text);transition:.15s}
+.switch input:checked+.track{background:var(--accent)}
+.switch input:checked+.track:after{left:24px;background:#fff}
+button.ghost{border:0;cursor:pointer;border-radius:999px;padding:11px 18px;font-size:14px;font-weight:600;background:transparent;color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+#warn{display:none;border:1px solid #e8a13a;color:#e8a13a;border-radius:16px;padding:13px 15px;margin-bottom:12px;font-size:13.5px;line-height:1.45}
+#saved{color:var(--muted);font-size:12.5px;margin-top:12px;min-height:17px}
+</style></head><body>
+<div class="head"><div class="logo">V</div><h1>Erőforrások</h1>
+<button id="close" title="Bezárás" aria-label="Panel bezárása">×</button></div>
+<p class="sub">Állítsd be, miből mennyit használhat a böngésző. A változások azonnal érvényesek és megmaradnak újraindítás után is.</p>
+<div id="warn"></div>
+
+<div class="card"><div class="row"><div><label for="enabled">Erőforrás-vezérlés</label><div class="hint">Kikapcsolva minden korlát megszűnik.</div></div>
+<span class="switch"><input type="checkbox" id="enabled"><span class="track"></span></span></div></div>
+
+<div class="card"><div class="row"><div><label for="gaming">Gaming mód</label><div class="hint">Egy kattintás: 2 GB RAM, 50% CPU, agresszív memóriatakarékosság játék mellé.</div></div>
+<span class="switch"><input type="checkbox" id="gaming"><span class="track"></span></span></div></div>
+
+<div class="card"><div class="row"><label for="ram">RAM korlát</label><span class="val" id="ramVal"></span></div>
+<input type="range" id="ram" min="0" max="8192" step="256"><div class="hint">0 = korlátlan. Túl szűk értéknél fülek omolhatnak össze.</div></div>
+
+<div class="card"><div class="row"><label for="cpu">CPU korlát</label><span class="val" id="cpuVal"></span></div>
+<input type="range" id="cpu" min="10" max="100" step="5"><div class="hint">100% = korlátlan.</div></div>
+
+<div class="card"><div class="row"><label for="net">Hálózat korlát</label><span class="val" id="netVal"></span></div>
+<input type="range" id="net" min="0" max="100" step="1"><div class="hint">0 = korlátlan. Korlátozáskor a böngésző jelzi a hibakereső kapcsolatot.</div></div>
+
+<button id="reset" class="ghost">Visszaállítás alapértékre</button>
+<div id="saved"></div>
+<script src="panel.js"></script>
+</body></html>
